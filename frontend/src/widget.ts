@@ -25,78 +25,75 @@ const panelPaddingPoints = 8;
 // Room for "100%" in 9pt monospaced digits beside a bar.
 const percentWidthPoints = 44;
 const contentInsetPoints = 2 * (rimWidthPoints + contentPaddingPoints);
-// iPhones 320pt wide give the narrowest medium widget Scriptable runs in, 292 by 141pt.
-const narrowestWidgetWidthPoints = 292;
+// iPhones 320pt wide give the narrowest medium widget Scriptable runs in, 141pt tall.
 const narrowestMediumHeightPoints = 141;
 // Keeps fixed-width content 2pt clear of each side, so fractional sizes never meet the padding.
 const sideSlackPoints = 4;
-const narrowestContentWidthPoints =
-  narrowestWidgetWidthPoints - contentInsetPoints;
 // A little under the narrowest medium widget's content height, so the photo never touches its padding.
 const photoSizePoints = narrowestMediumHeightPoints - contentInsetPoints - 5;
 const avatarSizePixels = 324;
-// Apple's Human Interface Guidelines (Widgets, Specifications): the large widget's size on each iPhone screen in
-// portrait, narrowest first.
-const largeWidgetSizeByScreenPoints = [
+// Apple's Human Interface Guidelines (Widgets, Specifications): the medium and large widget sizes on each iPhone
+// screen in portrait, narrowest first.
+const widgetSizeByScreenPoints = [
   {
     screenWidthPoints: 320,
     screenHeightPoints: 568,
-    widgetWidthPoints: 292,
-    widgetHeightPoints: 311,
+    medium: { widthPoints: 292, heightPoints: 141 },
+    large: { widthPoints: 292, heightPoints: 311 },
   },
   {
     screenWidthPoints: 360,
     screenHeightPoints: 780,
-    widgetWidthPoints: 329,
-    widgetHeightPoints: 345,
+    medium: { widthPoints: 329, heightPoints: 155 },
+    large: { widthPoints: 329, heightPoints: 345 },
   },
   {
     screenWidthPoints: 375,
     screenHeightPoints: 667,
-    widgetWidthPoints: 321,
-    widgetHeightPoints: 324,
+    medium: { widthPoints: 321, heightPoints: 148 },
+    large: { widthPoints: 321, heightPoints: 324 },
   },
   {
     screenWidthPoints: 375,
     screenHeightPoints: 812,
-    widgetWidthPoints: 329,
-    widgetHeightPoints: 345,
+    medium: { widthPoints: 329, heightPoints: 155 },
+    large: { widthPoints: 329, heightPoints: 345 },
   },
   {
     screenWidthPoints: 390,
     screenHeightPoints: 844,
-    widgetWidthPoints: 338,
-    widgetHeightPoints: 354,
+    medium: { widthPoints: 338, heightPoints: 158 },
+    large: { widthPoints: 338, heightPoints: 354 },
   },
   {
     screenWidthPoints: 393,
     screenHeightPoints: 852,
-    widgetWidthPoints: 338,
-    widgetHeightPoints: 354,
+    medium: { widthPoints: 338, heightPoints: 158 },
+    large: { widthPoints: 338, heightPoints: 354 },
   },
   {
     screenWidthPoints: 414,
     screenHeightPoints: 736,
-    widgetWidthPoints: 348,
-    widgetHeightPoints: 357,
+    medium: { widthPoints: 348, heightPoints: 157 },
+    large: { widthPoints: 348, heightPoints: 357 },
   },
   {
     screenWidthPoints: 414,
     screenHeightPoints: 896,
-    widgetWidthPoints: 360,
-    widgetHeightPoints: 379,
+    medium: { widthPoints: 360, heightPoints: 169 },
+    large: { widthPoints: 360, heightPoints: 379 },
   },
   {
     screenWidthPoints: 428,
     screenHeightPoints: 926,
-    widgetWidthPoints: 364,
-    widgetHeightPoints: 382,
+    medium: { widthPoints: 364, heightPoints: 170 },
+    large: { widthPoints: 364, heightPoints: 382 },
   },
   {
     screenWidthPoints: 430,
     screenHeightPoints: 932,
-    widgetWidthPoints: 364,
-    widgetHeightPoints: 382,
+    medium: { widthPoints: 364, heightPoints: 170 },
+    large: { widthPoints: 364, heightPoints: 382 },
   },
 ] as const;
 // SwiftUI keeps a flexible spacer at least the standard 8pt spacing tall.
@@ -105,10 +102,12 @@ const flexibleSpacerMinimumPoints = 8;
 const largeLayoutSlackPoints = 4;
 // The largest avatar GitHub serves: 1.4x to 1.8x across the large photo, so it is the limit rather than a choice.
 const largeAvatarSizePixels = 460;
-const heatmapWidthPoints = narrowestContentWidthPoints - sideSlackPoints;
-const heatmapGapPoints = 1;
-// A month name at 8pt is about 15pt wide: three week columns at the grid's step of about 4.9pt.
-const monthLabelMinWeeks = 3;
+// 16 weeks by 7 days is about the medium widget's shape, so the squares fill it with an even margin on every iPhone.
+const dayGridWeeks = 16;
+const dayGridGapPoints = 3;
+const dayGridMarginPoints = 8;
+// GitHub's widget rounds its day squares by about a quarter of their side.
+const dayCellCornerRatio = 0.25;
 
 const agentPanelSource = `function themeNeutralHex(pick) {
   const hex = pick(palette.palettes.light);
@@ -206,6 +205,85 @@ function drawProfileRim(rarity, style) {
   } else {
     drawRim(style.rimStartHex, style.tintHex, 0.4, style.rimEndHex);
   }
+}`;
+
+const widgetSizeSource = `const widgetSizeByScreen = ${JSON.stringify(widgetSizeByScreenPoints)};
+
+/* Pre: widgetFamily is medium or large.
+   Post: the widget's size on this iPhone, or on the nearest smaller listed one, so the layout never outgrows the
+   widget; an iPad, or a screen smaller than any listed, gets the narrowest. */
+function widgetSize() {
+  const screen = Device.screenSize();
+  const portraitWidthPoints = Math.min(screen.width, screen.height);
+  const portraitHeightPoints = Math.max(screen.width, screen.height);
+  const fittingSizes = Device.isPad() ? [] : widgetSizeByScreen.filter((size) => size.screenWidthPoints <= portraitWidthPoints && size.screenHeightPoints <= portraitHeightPoints);
+  const largest = fittingSizes.reduce((tallest, size) => (size[widgetFamily].heightPoints > tallest[widgetFamily].heightPoints ? size : tallest), widgetSizeByScreen[0])[widgetFamily];
+  return new Size(largest.widthPoints, largest.heightPoints);
+}`;
+
+const dayGridSource = `const daysPerWeek = 7;
+
+/* Dynamic colors are not supported in DrawContext (https://docs.scriptable.app/color/#dynamic), so cells are drawn in
+   colors that read on both themes: the dark palette's saturated levels, and for empty days a grey whose opacity puts
+   it within a step of both palettes' empty cell over their backgrounds. */
+const levelColors = [
+  new Color("#a1a1a1", 0.13),
+  ...palette.palettes.dark.heatmap_levels.slice(1).map(([hex, opacity]) => new Color(hex, Number(opacity))),
+];
+
+/* Pre: levels run one per day from a Sunday up to today.
+   Post: the last ${dayGridWeeks} weeks, one array of levels per week; the last ends today, so later days stay empty. */
+function recentWeekColumns(levels) {
+  const weekCount = Math.ceil(levels.length / daysPerWeek);
+  return Array.from({ length: weekCount }, (_, week) => levels.slice(week * daysPerWeek, (week + 1) * daysPerWeek)).slice(-${dayGridWeeks});
+}
+
+/* Post: the largest step that fits ${dayGridWeeks} square columns and 7 rows inside the margin. */
+function dayGridStepPoints() {
+  const size = widgetSize();
+  const insetPoints = 2 * (${rimWidthPoints} + ${dayGridMarginPoints});
+  return Math.min((size.width - insetPoints + ${dayGridGapPoints}) / ${dayGridWeeks}, (size.height - insetPoints + ${dayGridGapPoints}) / daysPerWeek);
+}
+
+/* One image for the whole grid keeps the widget to a few views; a stack per cell would be over a hundred. */
+function dayGridImage(columns, stepPoints, size) {
+  const context = new DrawContext();
+  context.size = size;
+  context.opaque = false;
+  context.respectScreenScale = true;
+  const cellPoints = stepPoints - ${dayGridGapPoints};
+  const cornerPoints = cellPoints * ${dayCellCornerRatio};
+  columns.forEach((levels, week) => {
+    levels.forEach((level, weekday) => {
+      const path = new Path();
+      path.addRoundedRect(new Rect(week * stepPoints, weekday * stepPoints, cellPoints, cellPoints), cornerPoints, cornerPoints);
+      context.addPath(path);
+      context.setFillColor(levelColors[level]);
+      context.fillPath();
+    });
+  });
+  return context.getImage();
+}
+
+/* The grid is the whole widget, centred inside the brand rim. Scriptable has no radial gradient, so the badge's three
+   glows become one diagonal overlay, at half the light theme's peak opacity because each radial glow fades out from
+   its center. */
+function drawDayGrid(levels) {
+  const [rimStartHex, rimMiddleHex, rimEndHex] = palette.brand_rim_colors;
+  drawRim(rimStartHex, rimMiddleHex, 1, rimEndHex);
+  const glowAlpha = Number(palette.palettes.light.heatmap_glow_opacity) / 2;
+  content.backgroundGradient = gradient(palette.heatmap_glows.map(([, hex]) => new Color(hex, glowAlpha)), [0, 0.5, 1], new Point(1, 1));
+  content.setPadding(0, 0, 0, 0);
+  const columns = recentWeekColumns(levels);
+  const stepPoints = dayGridStepPoints();
+  const size = new Size(${dayGridWeeks} * stepPoints - ${dayGridGapPoints}, daysPerWeek * stepPoints - ${dayGridGapPoints});
+  content.addSpacer();
+  const row = content.addStack();
+  row.addSpacer();
+  const grid = row.addImage(dayGridImage(columns, stepPoints, size));
+  grid.imageSize = size;
+  row.addSpacer();
+  content.addSpacer();
 }`;
 
 const presentMethodByFamily: Record<WidgetFamily, string> = {
@@ -405,26 +483,14 @@ export const profileWidget: Widget = {
         `${origin}${agentsPath}`,
         avatarUrl(login, largeAvatarSizePixels),
       ],
-      [agentPanelSource, profileRimSource],
-      `const largeWidgetSizeByScreen = ${JSON.stringify(largeWidgetSizeByScreenPoints)};
-const nameFontPoints = 18;
+      [agentPanelSource, profileRimSource, widgetSizeSource],
+      `const nameFontPoints = 18;
 const rarityFontPoints = 9;
 const totalFontPoints = 24;
 const labelFontPoints = 8;
 const photoGapPoints = 8;
 const panelGapPoints = 6;
 const labelGapPoints = 6;
-
-/* Post: the large widget's size on this iPhone, or on the nearest smaller listed one, so the layout never outgrows
-   the widget; an iPad, or a screen smaller than any listed, gets the narrowest. */
-function largeWidgetSize() {
-  const screen = Device.screenSize();
-  const portraitWidthPoints = Math.min(screen.width, screen.height);
-  const portraitHeightPoints = Math.max(screen.width, screen.height);
-  const fittingSizes = Device.isPad() ? [] : largeWidgetSizeByScreen.filter((size) => size.screenWidthPoints <= portraitWidthPoints && size.screenHeightPoints <= portraitHeightPoints);
-  const largest = fittingSizes.reduce((tallest, size) => (size.widgetHeightPoints > tallest.widgetHeightPoints ? size : tallest), largeWidgetSizeByScreen[0]);
-  return new Size(largest.widgetWidthPoints, largest.widgetHeightPoints);
-}
 
 /* SF Pro's line height is about 1.2 times its point size. */
 function textHeightPoints(fontPoints) {
@@ -442,14 +508,14 @@ function draw(userBody, agentsBody, avatarBody) {
   const style = rarityStyle(profile.rarity);
   drawProfileRim(profile.rarity, style);
   drawTint(style.tintHex, 0.2, 0.6);
-  const widgetSize = largeWidgetSize();
-  const photoWidthPoints = widgetSize.width - ${contentInsetPoints} - ${sideSlackPoints};
+  const size = widgetSize();
+  const photoWidthPoints = size.width - ${contentInsetPoints} - ${sideSlackPoints};
   const nameRowHeightPoints = Math.max(textHeightPoints(nameFontPoints) + textHeightPoints(rarityFontPoints), textHeightPoints(totalFontPoints));
   const reservedHeightPoints = photoGapPoints + nameRowHeightPoints + panelGapPoints + agentPanelHeightPoints(rows.length) + ${flexibleSpacerMinimumPoints} + labelGapPoints + textHeightPoints(labelFontPoints) + ${largeLayoutSlackPoints};
   const photoRow = content.addStack();
   photoRow.addSpacer();
   const photo = photoRow.addImage(Image.fromData(avatarBody));
-  photo.imageSize = new Size(photoWidthPoints, widgetSize.height - ${contentInsetPoints} - reservedHeightPoints);
+  photo.imageSize = new Size(photoWidthPoints, size.height - ${contentInsetPoints} - reservedHeightPoints);
   photo.applyFillingContentMode();
   photo.cornerRadius = 16;
   photo.borderWidth = 1;
@@ -516,122 +582,19 @@ export const wideProfileWidget: Widget = {
     ),
 };
 
-/** Styled like heatmap.svg.jinja: a year of agent commits by day, shaded by tokens. */
+/** The last weeks of heatmap.svg.jinja's grid: agent commits by day, shaded by tokens. */
 export const activityWidget: Widget = {
   family: "medium",
   script: (origin, login) =>
     widgetScript(
-      "Activity",
+      "Agent activity",
       activityWidget.family,
       origin,
       login,
       [`${origin}${activityPath(login)}`],
-      [],
-      `const daysPerWeek = 7;
-
-/* The grid, and the month labels above it, span ${heatmapWidthPoints}pt whatever the number of weeks. */
-function heatmapStepPoints(weeks) {
-  return (${heatmapWidthPoints} + ${heatmapGapPoints}) / weeks;
-}
-
-/* Matches f"{agent_commits:,}" in render_heatmap in backend/src/gittoken/badge.py. */
-function groupThousands(count) {
-  return String(count).replace(/\\B(?=(\\d{3})+(?!\\d))/g, ",");
-}
-
-/* Dynamic colors are not supported in DrawContext (https://docs.scriptable.app/color/#dynamic), so cells are drawn in
-   colors that read on both themes: the dark palette's saturated levels, and for empty days a grey whose opacity puts
-   it within a step of both palettes' empty cell over their backgrounds. */
-const levelColors = [
-  new Color("#a1a1a1", 0.13),
-  ...palette.palettes.dark.heatmap_levels.slice(1).map(([hex, opacity]) => new Color(hex, Number(opacity))),
-];
-
-function cellsSize(columns, stepPoints) {
-  const rows = Math.max(...columns.map((levels) => levels.length));
-  return new Size(columns.length * stepPoints - ${heatmapGapPoints}, rows * stepPoints - ${heatmapGapPoints});
-}
-
-/* One image for the whole grid keeps the widget to a few dozen views; a stack per cell would be several hundred. */
-function cellsImage(columns, stepPoints, size) {
-  const context = new DrawContext();
-  context.size = size;
-  context.opaque = false;
-  context.respectScreenScale = true;
-  columns.forEach((levels, week) => {
-    levels.forEach((level, weekday) => {
-      const path = new Path();
-      path.addRoundedRect(new Rect(week * stepPoints, weekday * stepPoints, stepPoints - ${heatmapGapPoints}, stepPoints - ${heatmapGapPoints}), 1, 1);
-      context.addPath(path);
-      context.setFillColor(levelColors[level]);
-      context.fillPath();
-    });
-  });
-  return context.getImage();
-}
-
-function addCells(stack, columns, stepPoints) {
-  const size = cellsSize(columns, stepPoints);
-  const image = stack.addImage(cellsImage(columns, stepPoints, size));
-  image.imageSize = size;
-}
-
-/* A label too close to the grid's right edge to fit is left out, as its month has barely started. */
-function addMonthLabels(stack, monthLabels, weeks, stepPoints, labelColor) {
-  const labels = stack.addStack();
-  if (monthLabels[0].week > 0) {
-    labels.addSpacer(monthLabels[0].week * stepPoints);
-  }
-  monthLabels.forEach((label, index) => {
-    const nextWeek = index + 1 < monthLabels.length ? monthLabels[index + 1].week : weeks;
-    /* The grid's last column has no gap after it, so the last slot ends one gap earlier. */
-    const slotWidthPoints = (nextWeek - label.week) * stepPoints - (nextWeek === weeks ? ${heatmapGapPoints} : 0);
-    if (nextWeek - label.week >= ${monthLabelMinWeeks}) {
-      const slot = labels.addStack();
-      slot.size = new Size(slotWidthPoints, 10);
-      addText(slot, label.name, Font.systemFont(8), labelColor);
-      slot.addSpacer();
-    } else {
-      labels.addSpacer(slotWidthPoints);
-    }
-  });
-}
-
-/* Scriptable has no radial gradient, so the badge's three glows become one diagonal overlay, at half the light
-   theme's peak opacity because each radial glow fades out from its center. */
-function draw(activityBody) {
-  const activity = parseJSON(activityBody);
-  const [rimStartHex, rimMiddleHex, rimEndHex] = palette.brand_rim_colors;
-  drawRim(rimStartHex, rimMiddleHex, 1, rimEndHex);
-  const glowAlpha = Number(palette.palettes.light.heatmap_glow_opacity) / 2;
-  content.backgroundGradient = gradient(palette.heatmap_glows.map(([, hex]) => new Color(hex, glowAlpha)), [0, 0.5, 1], new Point(1, 1));
-  const labelColor = themed((theme) => theme.ink, 0.6);
-  const header = content.addStack();
-  header.centerAlignContent();
-  addText(header, ${JSON.stringify(login)}, Font.boldSystemFont(14), themed((theme) => theme.ink));
-  header.addSpacer();
-  addText(header, formatTokens(activity.total_tokens), Font.boldSystemFont(20), themed((theme) => theme.rarities.epic[0]));
-  addLine(content, "tokens across " + groupThousands(activity.agent_commits) + " agent commits in the last year", Font.systemFont(9), labelColor);
-  content.addSpacer();
-  const heatmapRow = content.addStack();
-  heatmapRow.addSpacer();
-  const heatmapBlock = heatmapRow.addStack();
-  heatmapBlock.layoutVertically();
-  heatmapBlock.spacing = 2;
-  const weekColumns = Array.from({ length: Math.ceil(activity.levels.length / daysPerWeek) }, (_, week) => activity.levels.slice(week * daysPerWeek, (week + 1) * daysPerWeek));
-  const stepPoints = heatmapStepPoints(weekColumns.length);
-  addMonthLabels(heatmapBlock, activity.month_labels, weekColumns.length, stepPoints, labelColor);
-  addCells(heatmapBlock, weekColumns, stepPoints);
-  heatmapRow.addSpacer();
-  content.addSpacer();
-  const legend = content.addStack();
-  legend.centerAlignContent();
-  legend.spacing = 2;
-  addText(legend, "GitToken", Font.systemFont(8), labelColor);
-  legend.addSpacer();
-  addText(legend, "Less", Font.systemFont(8), labelColor);
-  addCells(legend, levelColors.map((_, level) => [level]), stepPoints);
-  addText(legend, "More", Font.systemFont(8), labelColor);
+      [widgetSizeSource, dayGridSource],
+      `function draw(activityBody) {
+  drawDayGrid(parseJSON(activityBody).levels);
 }`,
     ),
 };
