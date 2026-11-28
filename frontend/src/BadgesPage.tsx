@@ -1,6 +1,11 @@
 import { useEffect, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
-import { type Badge, badges } from "./badges";
+import {
+  type Badge,
+  badges,
+  type WidgetBadge,
+  widgetOnlyBadges,
+} from "./badges";
 import { ErrorNotice } from "./ErrorNotice";
 import { glassClassName, primaryActionClassName } from "./glass";
 import { LoginForm } from "./LoginForm";
@@ -126,6 +131,38 @@ function SnippetBox({
   );
 }
 
+function BadgeHeading({ badge }: { badge: WidgetBadge }) {
+  return (
+    <div className="px-1">
+      <h2
+        id={`badge-${badge.name}`}
+        className="font-semibold text-xl tracking-tight"
+      >
+        {badge.name}
+      </h2>
+      <p className="text-night/60 dark:text-white/60 text-sm">
+        {badge.description}
+      </p>
+    </div>
+  );
+}
+
+function WidgetInstructions({ badge }: { badge: WidgetBadge }) {
+  return (
+    <p className="mt-3 px-1 text-night/60 dark:text-white/60 text-sm">
+      An iPhone home-screen widget. Install{" "}
+      <a
+        href="https://apps.apple.com/app/scriptable/id1405459188"
+        className="underline"
+      >
+        Scriptable
+      </a>
+      , paste this script into a new script, then add a {badge.widget.family}{" "}
+      Scriptable widget and pick the script.
+    </p>
+  );
+}
+
 function BadgeSection({ login, badge }: { login: GithubLogin; badge: Badge }) {
   const theme = useTheme();
   const [format, setFormat] = useState<SnippetFormat>("README");
@@ -135,17 +172,7 @@ function BadgeSection({ login, badge }: { login: GithubLogin; badge: Badge }) {
       aria-labelledby={`badge-${badge.name}`}
       className={`rounded-[32px] p-4 sm:p-5 ${glassClassName}`}
     >
-      <div className="px-1">
-        <h2
-          id={`badge-${badge.name}`}
-          className="font-semibold text-xl tracking-tight"
-        >
-          {badge.name}
-        </h2>
-        <p className="text-night/60 dark:text-white/60 text-sm">
-          {badge.description}
-        </p>
-      </div>
+      <BadgeHeading badge={badge} />
       <div className="flex justify-center py-6">
         <img
           src={badge.path(login, theme)}
@@ -162,24 +189,35 @@ function BadgeSection({ login, badge }: { login: GithubLogin; badge: Badge }) {
           renderOption={(option) => option}
         />
       </div>
-      {format === "Widget" && (
-        <p className="mt-3 px-1 text-night/60 dark:text-white/60 text-sm">
-          An iPhone home-screen widget. Install{" "}
-          <a
-            href="https://apps.apple.com/app/scriptable/id1405459188"
-            className="underline"
-          >
-            Scriptable
-          </a>
-          , paste this script into a new script, then add a{" "}
-          {badge.widget.family} Scriptable widget and pick the script.
-        </p>
-      )}
+      {format === "Widget" && <WidgetInstructions badge={badge} />}
       <SnippetBox
         key={format}
         label={`${format} snippet`}
         text={snippet(format, login, badge, theme)}
         isMultiline={format === "Widget"}
+      />
+    </section>
+  );
+}
+
+function WidgetOnlySection({
+  login,
+  badge,
+}: {
+  login: GithubLogin;
+  badge: WidgetBadge;
+}) {
+  return (
+    <section
+      aria-labelledby={`badge-${badge.name}`}
+      className={`rounded-[32px] p-4 sm:p-5 ${glassClassName}`}
+    >
+      <BadgeHeading badge={badge} />
+      <WidgetInstructions badge={badge} />
+      <SnippetBox
+        label="Widget snippet"
+        text={badge.widget.script(widgetOrigin, login)}
+        isMultiline={true}
       />
     </section>
   );
@@ -239,9 +277,14 @@ export function BadgesPage({
           onSubmitLogin={(typedLogin) => navigate(badgesPagePath(typedLogin))}
         />
       ) : (
-        badges.map((badge) => (
-          <BadgeSection key={badge.name} login={login} badge={badge} />
-        ))
+        <>
+          {badges.map((badge) => (
+            <BadgeSection key={badge.name} login={login} badge={badge} />
+          ))}
+          {widgetOnlyBadges.map((badge) => (
+            <WidgetOnlySection key={badge.name} login={login} badge={badge} />
+          ))}
+        </>
       )}
     </main>
   );

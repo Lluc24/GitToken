@@ -9,16 +9,20 @@ import type { Theme } from "./theme";
 import {
   activityWidget,
   cardWidget,
+  commitsWidget,
   profileWidget,
   type Widget,
   wideProfileWidget,
 } from "./widget";
 
-export type Badge = {
+export type WidgetBadge = {
   readonly name: string;
   readonly description: string;
-  readonly path: (login: GithubLogin, theme: Theme) => string;
   readonly widget: Widget;
+};
+
+export type Badge = WidgetBadge & {
+  readonly path: (login: GithubLogin, theme: Theme) => string;
 };
 
 export const badges: readonly Badge[] = [
@@ -41,9 +45,19 @@ export const badges: readonly Badge[] = [
     widget: cardWidget,
   },
   {
-    name: "Activity",
+    name: "Agent activity",
     description: "A year of agent commits by day, shaded by tokens.",
     path: activityCardPath,
     widget: activityWidget,
+  },
+];
+
+// GitHub already draws this graph on every profile, so it is offered on the home screen only.
+export const widgetOnlyBadges: readonly WidgetBadge[] = [
+  {
+    name: "All commits",
+    description:
+      "Every commit by day, agent or not, as GitHub counts it on your profile.",
+    widget: commitsWidget,
   },
 ];

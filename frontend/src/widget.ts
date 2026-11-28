@@ -4,6 +4,7 @@ import {
   activityPath,
   agentsPath,
   avatarUrl,
+  commitsPath,
   profilePath,
   userPath,
 } from "./paths";
@@ -414,7 +415,7 @@ function drawResponses(responses) {
     draw(...responses.map((response) => response.body));
     refreshAfterMinutes(${profileRefreshMinutes});
   } else {
-    drawNotice(responses[0].statusCode === 404 ? "No such GitHub user" : "Couldn't load tokens (HTTP " + failed.statusCode + ")");
+    drawNotice(responses[0].statusCode === 404 ? "No such GitHub user" : "Couldn't load GitToken (HTTP " + failed.statusCode + ")");
   }
 }
 
@@ -595,6 +596,23 @@ export const activityWidget: Widget = {
       [widgetSizeSource, dayGridSource],
       `function draw(activityBody) {
   drawDayGrid(parseJSON(activityBody).levels);
+}`,
+    ),
+};
+
+/** The same grid as activityWidget, shaded by all commits GitHub counts as contributions. */
+export const commitsWidget: Widget = {
+  family: "medium",
+  script: (origin, login) =>
+    widgetScript(
+      "All commits",
+      commitsWidget.family,
+      origin,
+      login,
+      [`${origin}${commitsPath(login)}`],
+      [widgetSizeSource, dayGridSource],
+      `function draw(commitsBody) {
+  drawDayGrid(parseJSON(commitsBody).levels);
 }`,
     ),
 };
