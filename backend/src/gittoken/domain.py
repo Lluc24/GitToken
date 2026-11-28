@@ -73,8 +73,6 @@ class DayActivity:
 
 
 HEATMAP_WEEKS = 53
-# GitHub's contributionsCollection spans at most a year, and 52 weeks back to a Sunday stay within it.
-COMMIT_CALENDAR_WEEKS = 52
 DAYS_PER_WEEK = 7
 _NO_ACTIVITY = DayActivity(0, 0)
 

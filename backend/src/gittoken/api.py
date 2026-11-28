@@ -160,7 +160,7 @@ class ActivityResponse(BaseModel):
 
 
 class CommitsResponse(BaseModel):
-    """Levels run one per day from the Sunday that starts the 52-week window up to today (UTC), so
+    """Levels run one per day from the Sunday that starts the 53-week window up to today (UTC), so
     day i sits in week column i // 7 and weekday row i % 7; 0 is no commits and 1 to 4 are the
     quartiles of commits on active days."""
 
@@ -189,7 +189,7 @@ class RarityResponse(BaseModel):
 
 async def _lookup_or_http_error[Result](lookup: Awaitable[Result]) -> Result:
     try:
-        return await asyncio.shield(lookup)
+        return await lookup
     except ProfileNotFoundError as error:
         raise HTTPException(
             status.HTTP_404_NOT_FOUND, str(error), headers={"Cache-Control": "no-store"}
@@ -412,7 +412,7 @@ def create_app() -> FastAPI:
         login: Annotated[VerifiedGithubUsername, Path(pattern=GITHUB_LOGIN_PATTERN)],
         response: Response,
     ) -> ProfileTokensResponse:
-        profile = await _lookup_or_http_error(profile_lookups.start_or_join(login))
+        profile = await _lookup_or_http_error(asyncio.shield(profile_lookups.start_or_join(login)))
         response.headers["Cache-Control"] = _DAILY_CACHE_CONTROL
         return ProfileTokensResponse(
             login=profile.login,
@@ -428,7 +428,7 @@ def create_app() -> FastAPI:
         login: Annotated[VerifiedGithubUsername, Path(pattern=GITHUB_LOGIN_PATTERN)],
         response: Response,
     ) -> ActivityResponse:
-        profile = await _lookup_or_http_error(profile_lookups.start_or_join(login))
+        profile = await _lookup_or_http_error(asyncio.shield(profile_lookups.start_or_join(login)))
         activity_heatmap = heatmap(profile, today_utc())
         response.headers["Cache-Control"] = _DAILY_CACHE_CONTROL
         return ActivityResponse(

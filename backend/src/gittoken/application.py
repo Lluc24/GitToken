@@ -17,7 +17,7 @@ from gittoken.db import (
     save_profile,
 )
 from gittoken.domain import (
-    COMMIT_CALENDAR_WEEKS,
+    HEATMAP_WEEKS,
     AccountDisconnected,
     Avatar,
     ConsentWithdrawal,
@@ -121,10 +121,10 @@ async def lookup_profile(
 async def lookup_commit_levels(
     github_client: GithubApiClient, login: VerifiedGithubUsername
 ) -> tuple[int, ...]:
-    """Post: one level per UTC day of the 52 weeks up to today, Sunday first, shaded by all the
+    """Post: one level per UTC day of the 53 weeks up to today, Sunday first, shaded by all the
     account's commits GitHub counts as contributions."""
     now = datetime.now(UTC)
-    first_day = window_first_day(now.date(), COMMIT_CALENDAR_WEEKS)
+    first_day = window_first_day(now.date(), HEATMAP_WEEKS)
     with _logged_failure("commits_upstream_error", "Commit lookup failed", (GithubRequestError,)):
         commits_by_day = await fetch_commits_by_day(
             github_client, login, datetime.combine(first_day, time(), UTC), now

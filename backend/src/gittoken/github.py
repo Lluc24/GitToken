@@ -159,12 +159,11 @@ query($repositoryId: ID!, $since: GitTimestamp!, $cursor: String) {
 # GitHub counts a commit here when it is on a repository's default branch and authored with an email linked
 # to the account; it lists at most 100 repositories per collection.
 _COMMIT_CONTRIBUTIONS_QUERY = """
-query($login: String!, $from: DateTime!, $to: DateTime!, $cursor: String) {
+query($login: String!, $from: DateTime!, $to: DateTime!) {
   user(login: $login) {
     contributionsCollection(from: $from, to: $to) {
       commitContributionsByRepository(maxRepositories: 100) {
-        repository { nameWithOwner }
-        contributions(first: 100, after: $cursor) {
+        contributions(first: 100) {
           pageInfo { hasNextPage endCursor }
           nodes { occurredAt commitCount }
         }
@@ -173,6 +172,8 @@ query($login: String!, $from: DateTime!, $to: DateTime!, $cursor: String) {
   }
 }
 """
+# A repository has one contribution per active day, so a period shorter than a page of 100 needs no paging.
+_CONTRIBUTION_PERIOD = timedelta(weeks=13)
 
 
 class _Repository(BaseModel):
@@ -277,13 +278,14 @@ class _CommitContributions(BaseModel):
     page_info: _PageInfo = Field(alias="pageInfo")
     nodes: list[_CommitContribution]
 
-
-class _ContributedRepository(BaseModel):
-    name_with_owner: str = Field(alias="nameWithOwner")
+    @model_validator(mode="after")
+    def validate_complete_contributions(self) -> Self:
+        if self.page_info.has_next_page:
+            raise ValueError("a period requires all of a repository's contributions on one page")
+        return self
 
 
 class _RepositoryCommitContributions(BaseModel):
-    repository: _ContributedRepository
     contributions: _CommitContributions
 
 
@@ -745,55 +747,41 @@ async def fetch_github_profile(
     )
 
 
-async def _fetch_commit_contributions(
+async def _fetch_period_commit_contributions(
     github_client: GithubApiClient,
     login: VerifiedGithubUsername,
-    window_variables: Mapping[str, str],
-    cursor: str | None,
-) -> tuple[_RepositoryCommitContributions, ...]:
+    since: datetime,
+    until: datetime,
+) -> tuple[_CommitContribution, ...]:
+    """Pre: until is less than 100 days after since."""
+    variables: dict[str, str | None] = {
+        "login": login,
+        "from": since.isoformat(),
+        "to": until.isoformat(),
+    }
     try:
         data = _ContributionsData.model_validate(
-            await _query(
-                github_client,
-                _COMMIT_CONTRIBUTIONS_QUERY,
-                {**window_variables, "login": login, "cursor": cursor},
-                {},
-            )
+            await _query(github_client, _COMMIT_CONTRIBUTIONS_QUERY, variables, {})
         )
     except ValidationError as error:
         raise GithubRequestError("GitHub returned invalid commit contribution data") from error
     if data.user is None:
         raise ProfileNotFoundError(f"no GitHub user named {login!r}")
-    return tuple(data.user.contributions_collection.commit_contributions_by_repository)
+    return tuple(
+        contribution
+        for repository in data.user.contributions_collection.commit_contributions_by_repository
+        for contribution in repository.contributions.nodes
+    )
 
 
-async def _all_repository_contributions(
-    github_client: GithubApiClient,
-    login: VerifiedGithubUsername,
-    window_variables: Mapping[str, str],
-    first_page: _RepositoryCommitContributions,
-) -> list[_CommitContribution]:
-    """Post: every day the repository has contributions on, from its first page and the pages after
-    it. The cursor reaches every repository's connection, so only this repository's page is read."""
-    name_with_owner = first_page.repository.name_with_owner
-    contributions = list(first_page.contributions.nodes)
-    cursor = first_page.contributions.page_info.next_cursor
-    seen_cursors: set[str] = set()
-    while cursor is not None:
-        if cursor in seen_cursors:
-            raise GithubRequestError("GitHub repeated a contribution pagination cursor")
-        seen_cursors.add(cursor)
-        page_by_repository = {
-            repository.repository.name_with_owner: repository.contributions
-            for repository in await _fetch_commit_contributions(
-                github_client, login, window_variables, cursor
-            )
-        }
-        if name_with_owner not in page_by_repository:
-            raise GithubRequestError("GitHub dropped a repository while paging its contributions")
-        contributions.extend(page_by_repository[name_with_owner].nodes)
-        cursor = page_by_repository[name_with_owner].page_info.next_cursor
-    return contributions
+def _contribution_periods(since: datetime, until: datetime) -> list[tuple[datetime, datetime]]:
+    """Post: back-to-back periods of at most _CONTRIBUTION_PERIOD covering since to until; each ends a
+    second before the next starts, as GitHub's to bound is inclusive."""
+    starts = [since]
+    while starts[-1] + _CONTRIBUTION_PERIOD < until:
+        starts.append(starts[-1] + _CONTRIBUTION_PERIOD)
+    ends = [next_start - timedelta(seconds=1) for next_start in starts[1:]] + [until]
+    return list(zip(starts, ends, strict=True))
 
 
 async def fetch_commits_by_day(
@@ -802,16 +790,12 @@ async def fetch_commits_by_day(
     since: datetime,
     until: datetime,
 ) -> MappingProxyType[date, int]:
-    """Pre: until is at most a year after since, GitHub's limit for one contributions collection.
-    Post: the account's commits per UTC day between since and until, summed across the up to 100
-    repositories GitHub lists, or ProfileNotFoundError."""
-    window_variables = {"from": since.isoformat(), "to": until.isoformat()}
+    """Post: the account's commits per UTC day between since and until, summed across the up to 100
+    repositories GitHub lists in each 13-week period, or ProfileNotFoundError."""
     commits_by_day: Counter[date] = Counter()
-    for first_page in await _fetch_commit_contributions(
-        github_client, login, window_variables, None
-    ):
-        for contribution in await _all_repository_contributions(
-            github_client, login, window_variables, first_page
+    for start, end in _contribution_periods(since, until):
+        for contribution in await _fetch_period_commit_contributions(
+            github_client, login, start, end
         ):
             commits_by_day[contribution.occurred_at.astimezone(UTC).date()] += (
                 contribution.commit_count
