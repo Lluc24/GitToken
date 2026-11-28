@@ -159,10 +159,10 @@ query($repositoryId: ID!, $since: GitTimestamp!, $cursor: String) {
 # GitHub counts a commit here when it is on a repository's default branch and authored with an email linked
 # to the account; it lists at most 100 repositories per collection.
 _COMMIT_CONTRIBUTIONS_QUERY = """
-query($login: String!, $from: DateTime!, $to: DateTime!) {
+query($login: String!, $from: DateTime!, $to: DateTime!, $maxRepositories: Int!) {
   user(login: $login) {
     contributionsCollection(from: $from, to: $to) {
-      commitContributionsByRepository(maxRepositories: 100) {
+      commitContributionsByRepository(maxRepositories: $maxRepositories) {
         contributions(first: 100) {
           pageInfo { hasNextPage endCursor }
           nodes { occurredAt commitCount }
@@ -173,7 +173,9 @@ query($login: String!, $from: DateTime!, $to: DateTime!) {
 }
 """
 # A repository has one contribution per active day, so a period shorter than a page of 100 needs no paging.
-_CONTRIBUTION_PERIOD = timedelta(weeks=13)
+_CONTRIBUTION_PERIOD = timedelta(weeks=8)
+_MAX_REPOSITORIES_PER_COLLECTION = 100
+_MIN_CONTRIBUTION_PERIOD = timedelta(weeks=1)
 
 
 class _Repository(BaseModel):
@@ -314,7 +316,7 @@ def _is_pushed_before_commits_start(pushed_at: datetime | None) -> bool:
 async def _query(
     github_client: GithubApiClient,
     query: str,
-    variables: dict[str, str | None],
+    variables: Mapping[str, str | int | None],
     headers: Mapping[str, str],
 ) -> object:
     try:
@@ -747,17 +749,18 @@ async def fetch_github_profile(
     )
 
 
-async def _fetch_period_commit_contributions(
+async def _fetch_period_repositories(
     github_client: GithubApiClient,
     login: VerifiedGithubUsername,
     since: datetime,
     until: datetime,
-) -> tuple[_CommitContribution, ...]:
+) -> tuple[_RepositoryCommitContributions, ...]:
     """Pre: until is less than 100 days after since."""
-    variables: dict[str, str | None] = {
+    variables: dict[str, str | int | None] = {
         "login": login,
         "from": since.isoformat(),
         "to": until.isoformat(),
+        "maxRepositories": _MAX_REPOSITORIES_PER_COLLECTION,
     }
     try:
         data = _ContributionsData.model_validate(
@@ -767,11 +770,39 @@ async def _fetch_period_commit_contributions(
         raise GithubRequestError("GitHub returned invalid commit contribution data") from error
     if data.user is None:
         raise ProfileNotFoundError(f"no GitHub user named {login!r}")
-    return tuple(
-        contribution
-        for repository in data.user.contributions_collection.commit_contributions_by_repository
-        for contribution in repository.contributions.nodes
-    )
+    return tuple(data.user.contributions_collection.commit_contributions_by_repository)
+
+
+async def _fetch_period_commit_contributions(
+    github_client: GithubApiClient,
+    login: VerifiedGithubUsername,
+    since: datetime,
+    until: datetime,
+) -> tuple[_CommitContribution, ...]:
+    """Pre: until is less than 100 days after since.
+    Post: every commit contribution in the period. GitHub lists at most 100 repositories, so a
+    period listing exactly 100 may be cut off and is fetched again in halves; a period of a week
+    or less that still lists 100 raises GithubRequestError rather than undercount."""
+    repositories = await _fetch_period_repositories(github_client, login, since, until)
+    if len(repositories) < _MAX_REPOSITORIES_PER_COLLECTION:
+        contributions = tuple(
+            contribution
+            for repository in repositories
+            for contribution in repository.contributions.nodes
+        )
+    elif until - since > _MIN_CONTRIBUTION_PERIOD:
+        middle = since + (until - since) / 2
+        contributions = (
+            *await _fetch_period_commit_contributions(
+                github_client, login, since, middle - timedelta(seconds=1)
+            ),
+            *await _fetch_period_commit_contributions(github_client, login, middle, until),
+        )
+    else:
+        raise GithubRequestError(
+            "GitHub listed its maximum of 100 repositories for one week, so commits may be missing"
+        )
+    return contributions
 
 
 def _contribution_periods(since: datetime, until: datetime) -> list[tuple[datetime, datetime]]:
@@ -790,8 +821,8 @@ async def fetch_commits_by_day(
     since: datetime,
     until: datetime,
 ) -> MappingProxyType[date, int]:
-    """Post: the account's commits per UTC day between since and until, summed across the up to 100
-    repositories GitHub lists in each 13-week period, or ProfileNotFoundError."""
+    """Post: the account's commits per UTC day between since and until, across every repository
+    GitHub counts them in, or ProfileNotFoundError."""
     commits_by_day: Counter[date] = Counter()
     for start, end in _contribution_periods(since, until):
         for contribution in await _fetch_period_commit_contributions(
