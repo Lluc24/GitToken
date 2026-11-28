@@ -157,7 +157,7 @@ query($repositoryId: ID!, $since: GitTimestamp!, $cursor: String) {
 
 
 # GitHub counts a commit here when it is on a repository's default branch and authored with an email linked
-# to the account; it lists at most 100 repositories per collection.
+# to the account.
 _COMMIT_CONTRIBUTIONS_QUERY = """
 query($login: String!, $from: DateTime!, $to: DateTime!, $maxRepositories: Int!) {
   user(login: $login) {
@@ -174,6 +174,7 @@ query($login: String!, $from: DateTime!, $to: DateTime!, $maxRepositories: Int!)
 """
 # A repository has one contribution per active day, so a period shorter than a page of 100 needs no paging.
 _CONTRIBUTION_PERIOD = timedelta(weeks=8)
+# GitHub's cap on commitContributionsByRepository.
 _MAX_REPOSITORIES_PER_COLLECTION = 100
 _MIN_CONTRIBUTION_PERIOD = timedelta(weeks=1)
 
@@ -756,7 +757,7 @@ async def _fetch_period_repositories(
     until: datetime,
 ) -> tuple[_RepositoryCommitContributions, ...]:
     """Pre: until is less than 100 days after since."""
-    variables: dict[str, str | int | None] = {
+    variables: dict[str, str | int] = {
         "login": login,
         "from": since.isoformat(),
         "to": until.isoformat(),
@@ -780,9 +781,9 @@ async def _fetch_period_commit_contributions(
     until: datetime,
 ) -> tuple[_CommitContribution, ...]:
     """Pre: until is less than 100 days after since.
-    Post: every commit contribution in the period. GitHub lists at most 100 repositories, so a
-    period listing exactly 100 may be cut off and is fetched again in halves; a period of a week
-    or less that still lists 100 raises GithubRequestError rather than undercount."""
+    Post: every commit contribution in the period. A period listing _MAX_REPOSITORIES_PER_COLLECTION
+    repositories may be cut off, so it is fetched again in halves; one of _MIN_CONTRIBUTION_PERIOD
+    or less that still lists that many raises GithubRequestError rather than undercount."""
     repositories = await _fetch_period_repositories(github_client, login, since, until)
     if len(repositories) < _MAX_REPOSITORIES_PER_COLLECTION:
         contributions = tuple(
@@ -800,7 +801,8 @@ async def _fetch_period_commit_contributions(
         )
     else:
         raise GithubRequestError(
-            "GitHub listed its maximum of 100 repositories for one week, so commits may be missing"
+            f"GitHub listed its maximum of {_MAX_REPOSITORIES_PER_COLLECTION} repositories for "
+            f"{_MIN_CONTRIBUTION_PERIOD}, so commits may be missing"
         )
     return contributions
 
