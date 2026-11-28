@@ -1,8 +1,9 @@
 import asyncio
 import hmac
+from collections import Counter
 from collections.abc import Mapping
 from dataclasses import dataclass
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, time, timedelta
 from hashlib import sha256
 from types import MappingProxyType
 from typing import Literal, NewType, Self
@@ -155,6 +156,29 @@ query($repositoryId: ID!, $since: GitTimestamp!, $cursor: String) {
 """
 
 
+# GitHub counts a commit here when it is on a repository's default branch and authored with an email linked
+# to the account.
+_COMMIT_CONTRIBUTIONS_QUERY = """
+query($login: String!, $from: DateTime!, $to: DateTime!, $maxRepositories: Int!) {
+  user(login: $login) {
+    contributionsCollection(from: $from, to: $to) {
+      commitContributionsByRepository(maxRepositories: $maxRepositories) {
+        contributions(first: 100) {
+          pageInfo { hasNextPage endCursor }
+          nodes { occurredAt commitCount }
+        }
+      }
+    }
+  }
+}
+"""
+# A repository has one contribution per active day, so a period shorter than a page of 100 needs no paging.
+_CONTRIBUTION_PERIOD = timedelta(weeks=8)
+# GitHub's cap on commitContributionsByRepository.
+_MAX_REPOSITORIES_PER_COLLECTION = 100
+_MIN_CONTRIBUTION_PERIOD = timedelta(weeks=1)
+
+
 class _Repository(BaseModel):
     node_id: _RepositoryNodeId = Field(alias="id")
     pushed_at: AwareDatetime | None = Field(alias="pushedAt")
@@ -248,6 +272,40 @@ class _CommitsData(BaseModel):
     node: _RepositoryCommits
 
 
+class _CommitContribution(BaseModel):
+    occurred_at: AwareDatetime = Field(alias="occurredAt")
+    commit_count: int = Field(strict=True, ge=0, alias="commitCount")
+
+
+class _CommitContributions(BaseModel):
+    page_info: _PageInfo = Field(alias="pageInfo")
+    nodes: list[_CommitContribution]
+
+    @model_validator(mode="after")
+    def validate_complete_contributions(self) -> Self:
+        if self.page_info.has_next_page:
+            raise ValueError("a period requires all of a repository's contributions on one page")
+        return self
+
+
+class _RepositoryCommitContributions(BaseModel):
+    contributions: _CommitContributions
+
+
+class _ContributionsCollection(BaseModel):
+    commit_contributions_by_repository: list[_RepositoryCommitContributions] = Field(
+        alias="commitContributionsByRepository"
+    )
+
+
+class _ContributingUser(BaseModel):
+    contributions_collection: _ContributionsCollection = Field(alias="contributionsCollection")
+
+
+class _ContributionsData(BaseModel):
+    user: _ContributingUser | None
+
+
 def _is_pushed_since_commits_start(pushed_at: datetime | None) -> bool:
     return pushed_at is not None and pushed_at >= _COMMITS_SINCE
 
@@ -259,7 +317,7 @@ def _is_pushed_before_commits_start(pushed_at: datetime | None) -> bool:
 async def _query(
     github_client: GithubApiClient,
     query: str,
-    variables: dict[str, str | None],
+    variables: Mapping[str, str | int | None],
     headers: Mapping[str, str],
 ) -> object:
     try:
@@ -690,6 +748,94 @@ async def fetch_github_profile(
         (*public_scan.result(), *private_commits.commits),
         private_commits.repository_ids,
     )
+
+
+async def _fetch_period_repositories(
+    github_client: GithubApiClient,
+    login: VerifiedGithubUsername,
+    since: datetime,
+    until: datetime,
+) -> tuple[_RepositoryCommitContributions, ...]:
+    """Pre: until is less than 100 days after since."""
+    variables: dict[str, str | int] = {
+        "login": login,
+        "from": since.isoformat(),
+        "to": until.isoformat(),
+        "maxRepositories": _MAX_REPOSITORIES_PER_COLLECTION,
+    }
+    try:
+        data = _ContributionsData.model_validate(
+            await _query(github_client, _COMMIT_CONTRIBUTIONS_QUERY, variables, {})
+        )
+    except ValidationError as error:
+        raise GithubRequestError("GitHub returned invalid commit contribution data") from error
+    if data.user is None:
+        raise ProfileNotFoundError(f"no GitHub user named {login!r}")
+    return tuple(data.user.contributions_collection.commit_contributions_by_repository)
+
+
+async def _fetch_period_commit_contributions(
+    github_client: GithubApiClient,
+    login: VerifiedGithubUsername,
+    since: datetime,
+    until: datetime,
+) -> tuple[_CommitContribution, ...]:
+    """Pre: until is less than 100 days after since, and since is a UTC midnight.
+    Post: every commit contribution in the period. A period listing _MAX_REPOSITORIES_PER_COLLECTION
+    repositories may be cut off, so it is fetched again in halves; one of _MIN_CONTRIBUTION_PERIOD
+    or less that still lists that many raises GithubRequestError rather than undercount."""
+    repositories = await _fetch_period_repositories(github_client, login, since, until)
+    if len(repositories) < _MAX_REPOSITORIES_PER_COLLECTION:
+        contributions = tuple(
+            contribution
+            for repository in repositories
+            for contribution in repository.contributions.nodes
+        )
+    elif until - since > _MIN_CONTRIBUTION_PERIOD:
+        # Whole UTC days keep each day's contributions in one half and leave no second between them.
+        middle = datetime.combine((since + (until - since) / 2).date(), time(), UTC)
+        contributions = (
+            *await _fetch_period_commit_contributions(
+                github_client, login, since, middle - timedelta(seconds=1)
+            ),
+            *await _fetch_period_commit_contributions(github_client, login, middle, until),
+        )
+    else:
+        raise GithubRequestError(
+            f"GitHub listed its maximum of {_MAX_REPOSITORIES_PER_COLLECTION} repositories for "
+            f"{_MIN_CONTRIBUTION_PERIOD.days} days or less, so commits may be missing"
+        )
+    return contributions
+
+
+def _contribution_periods(since: datetime, until: datetime) -> list[tuple[datetime, datetime]]:
+    """Post: back-to-back periods of at most _CONTRIBUTION_PERIOD covering since to until; each ends a
+    second before the next starts, as GitHub's to bound is inclusive."""
+    starts = [since]
+    while starts[-1] + _CONTRIBUTION_PERIOD < until:
+        starts.append(starts[-1] + _CONTRIBUTION_PERIOD)
+    ends = [next_start - timedelta(seconds=1) for next_start in starts[1:]] + [until]
+    return list(zip(starts, ends, strict=True))
+
+
+async def fetch_commits_by_day(
+    github_client: GithubApiClient,
+    login: VerifiedGithubUsername,
+    since: datetime,
+    until: datetime,
+) -> MappingProxyType[date, int]:
+    """Pre: since is a UTC midnight.
+    Post: the account's commits per UTC day between since and until, across every repository
+    GitHub counts them in, or ProfileNotFoundError."""
+    commits_by_day: Counter[date] = Counter()
+    for start, end in _contribution_periods(since, until):
+        for contribution in await _fetch_period_commit_contributions(
+            github_client, login, start, end
+        ):
+            commits_by_day[contribution.occurred_at.astimezone(UTC).date()] += (
+                contribution.commit_count
+            )
+    return MappingProxyType(dict(commits_by_day))
 
 
 class _WebhookAction(BaseModel):

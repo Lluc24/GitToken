@@ -1,8 +1,9 @@
 import asyncio
 import logging
 import sys
-from collections.abc import AsyncIterator, Awaitable, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable, Coroutine
 from contextlib import asynccontextmanager, suppress
+from functools import partial
 from typing import Annotated
 from uuid import uuid4
 
@@ -36,6 +37,7 @@ from gittoken.application import (
     fetch_profile_avatar,
     find_installation_login,
     finish_authorized_installation,
+    lookup_commit_levels,
     lookup_profile,
     report_profile_search,
     today_utc,
@@ -158,6 +160,14 @@ class ActivityResponse(BaseModel):
     month_labels: list[MonthLabelResponse]
 
 
+class CommitsResponse(BaseModel):
+    """Levels run one per day from the Sunday that starts the 53-week window up to today (UTC), so
+    day i sits in week column i // 7 and weekday row i % 7; 0 is no commits and 1 to 4 are the
+    quartiles of commits on active days."""
+
+    levels: list[Annotated[int, Field(ge=0, le=4)]]
+
+
 class ProfileSearchEvent(BaseModel):
     login: Annotated[VerifiedGithubUsername, Field(pattern=GITHUB_LOGIN_PATTERN)]
 
@@ -178,9 +188,9 @@ class RarityResponse(BaseModel):
     min_tokens: int
 
 
-async def _profile_or_http_error(lookup: asyncio.Task[GithubProfile]) -> GithubProfile:
+async def _lookup_or_http_error[Result](lookup: Awaitable[Result]) -> Result:
     try:
-        return await asyncio.shield(lookup)
+        return await lookup
     except ProfileNotFoundError as error:
         raise HTTPException(
             status.HTTP_404_NOT_FOUND, str(error), headers={"Cache-Control": "no-store"}
@@ -210,27 +220,20 @@ async def _finish_lookup(lookup: asyncio.Task[GithubProfile]) -> None:
         await lookup
 
 
-class _ProfileLookups:
+class _RunningLookups[Result]:
     """Invariant: at most one running lookup per login in any casing, so concurrent requests
-    scan once."""
+    share one lookup."""
 
     def __init__(
-        self,
-        github_client: GithubApiClient,
-        supabase_client: SupabaseClient,
-        github_app: GithubApp,
+        self, lookup: Callable[[VerifiedGithubUsername], Coroutine[object, object, Result]]
     ) -> None:
-        self._github_client = github_client
-        self._supabase_client = supabase_client
-        self._github_app = github_app
-        self._running_lookup_by_login_key: dict[GithubLoginKey, asyncio.Task[GithubProfile]] = {}
+        self._lookup = lookup
+        self._running_lookup_by_login_key: dict[GithubLoginKey, asyncio.Task[Result]] = {}
 
-    def start_or_join(self, login: VerifiedGithubUsername) -> asyncio.Task[GithubProfile]:
+    def start_or_join(self, login: VerifiedGithubUsername) -> asyncio.Task[Result]:
         key = login_key(login)
         if key not in self._running_lookup_by_login_key:
-            self._running_lookup_by_login_key[key] = asyncio.create_task(
-                lookup_profile(self._github_client, self._supabase_client, self._github_app, login)
-            )
+            self._running_lookup_by_login_key[key] = asyncio.create_task(self._lookup(login))
             self._running_lookup_by_login_key[key].add_done_callback(
                 lambda _: self._running_lookup_by_login_key.pop(key)
             )
@@ -339,6 +342,17 @@ def _add_github_app_routes(
                 ) from error
 
 
+def _add_commits_route(app: FastAPI, commit_lookups: _RunningLookups[tuple[int, ...]]) -> None:
+    @app.get("/v1/users/{login}/commits")
+    async def get_user_commits(
+        login: Annotated[VerifiedGithubUsername, Path(pattern=GITHUB_LOGIN_PATTERN)],
+        response: Response,
+    ) -> CommitsResponse:
+        levels = await _lookup_or_http_error(asyncio.shield(commit_lookups.start_or_join(login)))
+        response.headers["Cache-Control"] = _DAILY_CACHE_CONTROL
+        return CommitsResponse(levels=list(levels))
+
+
 def _add_profile_search_route(app: FastAPI, slack_client: SlackActivityClient) -> None:
     @app.post("/v1/events/profile-search", status_code=status.HTTP_202_ACCEPTED)
     async def receive_profile_search(event: ProfileSearchEvent) -> None:
@@ -385,14 +399,16 @@ def create_app() -> FastAPI:
         await slack_client.aclose()
 
     app = FastAPI(title="GitToken", lifespan=close_clients_on_shutdown)
-    profile_lookups = _ProfileLookups(github_client, supabase_client, github_app)
+    profile_lookups = _RunningLookups(
+        partial(lookup_profile, github_client, supabase_client, github_app)
+    )
 
     @app.get("/v1/users/{login}")
     async def get_user_tokens(
         login: Annotated[VerifiedGithubUsername, Path(pattern=GITHUB_LOGIN_PATTERN)],
         response: Response,
     ) -> ProfileTokensResponse:
-        profile = await _profile_or_http_error(profile_lookups.start_or_join(login))
+        profile = await _lookup_or_http_error(asyncio.shield(profile_lookups.start_or_join(login)))
         response.headers["Cache-Control"] = _DAILY_CACHE_CONTROL
         return ProfileTokensResponse(
             login=profile.login,
@@ -408,7 +424,7 @@ def create_app() -> FastAPI:
         login: Annotated[VerifiedGithubUsername, Path(pattern=GITHUB_LOGIN_PATTERN)],
         response: Response,
     ) -> ActivityResponse:
-        profile = await _profile_or_http_error(profile_lookups.start_or_join(login))
+        profile = await _lookup_or_http_error(asyncio.shield(profile_lookups.start_or_join(login)))
         activity_heatmap = heatmap(profile, today_utc())
         response.headers["Cache-Control"] = _DAILY_CACHE_CONTROL
         return ActivityResponse(
@@ -421,6 +437,7 @@ def create_app() -> FastAPI:
             ],
         )
 
+    _add_commits_route(app, _RunningLookups(partial(lookup_commit_levels, github_client)))
     _add_profile_search_route(app, slack_client)
 
     @app.get("/v1/badges/{login}.svg")

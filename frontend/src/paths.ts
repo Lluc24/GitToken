@@ -26,6 +26,10 @@ export function activityPath(login: GithubLogin): string {
   return `${userPath(login)}/activity`;
 }
 
+export function commitsPath(login: GithubLogin): string {
+  return `${userPath(login)}/commits`;
+}
+
 export const listAvatarSizePixels = 64;
 
 export function avatarUrl(login: GithubLogin, sizePixels: number): string {
