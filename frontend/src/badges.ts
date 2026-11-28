@@ -57,7 +57,7 @@ export const widgetOnlyBadges: readonly WidgetBadge[] = [
   {
     name: "All commits",
     description:
-      "Every commit by day, agent or not, as GitHub counts it on your profile.",
+      "Your commits by day, agent or not, as GitHub counts them for your public profile.",
     widget: commitsWidget,
   },
 ];

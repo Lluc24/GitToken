@@ -583,36 +583,30 @@ export const wideProfileWidget: Widget = {
     ),
 };
 
-/** The last weeks of heatmap.svg.jinja's grid: agent commits by day, shaded by tokens. */
-export const activityWidget: Widget = {
-  family: "medium",
-  script: (origin, login) =>
-    widgetScript(
-      "Agent activity",
-      activityWidget.family,
-      origin,
-      login,
-      [`${origin}${activityPath(login)}`],
-      [widgetSizeSource, dayGridSource],
-      `function draw(activityBody) {
-  drawDayGrid(parseJSON(activityBody).levels);
+function dayGridWidget(
+  badgeName: string,
+  levelsPath: (login: GithubLogin) => string,
+): Widget {
+  const family = "medium";
+  return {
+    family,
+    script: (origin, login) =>
+      widgetScript(
+        badgeName,
+        family,
+        origin,
+        login,
+        [`${origin}${levelsPath(login)}`],
+        [widgetSizeSource, dayGridSource],
+        `function draw(levelsBody) {
+  drawDayGrid(parseJSON(levelsBody).levels);
 }`,
-    ),
-};
+      ),
+  };
+}
 
-/** The same grid as activityWidget, shaded by all commits GitHub counts as contributions. */
-export const commitsWidget: Widget = {
-  family: "medium",
-  script: (origin, login) =>
-    widgetScript(
-      "All commits",
-      commitsWidget.family,
-      origin,
-      login,
-      [`${origin}${commitsPath(login)}`],
-      [widgetSizeSource, dayGridSource],
-      `function draw(commitsBody) {
-  drawDayGrid(parseJSON(commitsBody).levels);
-}`,
-    ),
-};
+/** The last weeks of heatmap.svg.jinja's grid: agent commits by day, shaded by tokens. */
+export const activityWidget = dayGridWidget("Agent activity", activityPath);
+
+/** The same grid, shaded by all commits GitHub counts as contributions. */
+export const commitsWidget = dayGridWidget("All commits", commitsPath);
