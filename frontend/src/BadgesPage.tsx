@@ -135,7 +135,7 @@ function BadgeHeading({ badge }: { badge: WidgetBadge }) {
   return (
     <div className="px-1">
       <h2
-        id={`badge-${badge.name}`}
+        id={`badge-${badge.id}`}
         className="font-semibold text-xl tracking-tight"
       >
         {badge.name}
@@ -169,7 +169,7 @@ function BadgeSection({ login, badge }: { login: GithubLogin; badge: Badge }) {
 
   return (
     <section
-      aria-labelledby={`badge-${badge.name}`}
+      aria-labelledby={`badge-${badge.id}`}
       className={`rounded-[32px] p-4 sm:p-5 ${glassClassName}`}
     >
       <BadgeHeading badge={badge} />
@@ -209,7 +209,7 @@ function WidgetOnlySection({
 }) {
   return (
     <section
-      aria-labelledby={`badge-${badge.name}`}
+      aria-labelledby={`badge-${badge.id}`}
       className={`rounded-[32px] p-4 sm:p-5 ${glassClassName}`}
     >
       <BadgeHeading badge={badge} />
@@ -279,10 +279,10 @@ export function BadgesPage({
       ) : (
         <>
           {badges.map((badge) => (
-            <BadgeSection key={badge.name} login={login} badge={badge} />
+            <BadgeSection key={badge.id} login={login} badge={badge} />
           ))}
           {widgetOnlyBadges.map((badge) => (
-            <WidgetOnlySection key={badge.name} login={login} badge={badge} />
+            <WidgetOnlySection key={badge.id} login={login} badge={badge} />
           ))}
         </>
       )}
