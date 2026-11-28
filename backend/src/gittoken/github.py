@@ -3,7 +3,7 @@ import hmac
 from collections import Counter
 from collections.abc import Mapping
 from dataclasses import dataclass
-from datetime import UTC, date, datetime, timedelta
+from datetime import UTC, date, datetime, time, timedelta
 from hashlib import sha256
 from types import MappingProxyType
 from typing import Literal, NewType, Self
@@ -780,7 +780,7 @@ async def _fetch_period_commit_contributions(
     since: datetime,
     until: datetime,
 ) -> tuple[_CommitContribution, ...]:
-    """Pre: until is less than 100 days after since.
+    """Pre: until is less than 100 days after since, and since is a UTC midnight.
     Post: every commit contribution in the period. A period listing _MAX_REPOSITORIES_PER_COLLECTION
     repositories may be cut off, so it is fetched again in halves; one of _MIN_CONTRIBUTION_PERIOD
     or less that still lists that many raises GithubRequestError rather than undercount."""
@@ -792,7 +792,8 @@ async def _fetch_period_commit_contributions(
             for contribution in repository.contributions.nodes
         )
     elif until - since > _MIN_CONTRIBUTION_PERIOD:
-        middle = since + (until - since) / 2
+        # Whole UTC days keep each day's contributions in one half and leave no second between them.
+        middle = datetime.combine((since + (until - since) / 2).date(), time(), UTC)
         contributions = (
             *await _fetch_period_commit_contributions(
                 github_client, login, since, middle - timedelta(seconds=1)
@@ -802,7 +803,7 @@ async def _fetch_period_commit_contributions(
     else:
         raise GithubRequestError(
             f"GitHub listed its maximum of {_MAX_REPOSITORIES_PER_COLLECTION} repositories for "
-            f"{_MIN_CONTRIBUTION_PERIOD}, so commits may be missing"
+            f"{_MIN_CONTRIBUTION_PERIOD.days} days or less, so commits may be missing"
         )
     return contributions
 
@@ -823,7 +824,8 @@ async def fetch_commits_by_day(
     since: datetime,
     until: datetime,
 ) -> MappingProxyType[date, int]:
-    """Post: the account's commits per UTC day between since and until, across every repository
+    """Pre: since is a UTC midnight.
+    Post: the account's commits per UTC day between since and until, across every repository
     GitHub counts them in, or ProfileNotFoundError."""
     commits_by_day: Counter[date] = Counter()
     for start, end in _contribution_periods(since, until):
