@@ -222,7 +222,7 @@ async def _finish_lookup(lookup: asyncio.Task[GithubProfile]) -> None:
 
 class _RunningLookups[Result]:
     """Invariant: at most one running lookup per login in any casing, so concurrent requests
-    reach GitHub once."""
+    share one lookup."""
 
     def __init__(
         self, lookup: Callable[[VerifiedGithubUsername], Coroutine[object, object, Result]]
