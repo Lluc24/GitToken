@@ -1,8 +1,9 @@
 import asyncio
 import hmac
+from collections import Counter
 from collections.abc import Mapping
 from dataclasses import dataclass
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from hashlib import sha256
 from types import MappingProxyType
 from typing import Literal, NewType, Self
@@ -155,6 +156,25 @@ query($repositoryId: ID!, $since: GitTimestamp!, $cursor: String) {
 """
 
 
+# GitHub counts a commit here when it is on a repository's default branch and authored with an email linked
+# to the account; it lists at most 100 repositories per collection.
+_COMMIT_CONTRIBUTIONS_QUERY = """
+query($login: String!, $from: DateTime!, $to: DateTime!, $cursor: String) {
+  user(login: $login) {
+    contributionsCollection(from: $from, to: $to) {
+      commitContributionsByRepository(maxRepositories: 100) {
+        repository { nameWithOwner }
+        contributions(first: 100, after: $cursor) {
+          pageInfo { hasNextPage endCursor }
+          nodes { occurredAt commitCount }
+        }
+      }
+    }
+  }
+}
+"""
+
+
 class _Repository(BaseModel):
     node_id: _RepositoryNodeId = Field(alias="id")
     pushed_at: AwareDatetime | None = Field(alias="pushedAt")
@@ -246,6 +266,39 @@ class _RepositoryCommits(BaseModel):
 
 class _CommitsData(BaseModel):
     node: _RepositoryCommits
+
+
+class _CommitContribution(BaseModel):
+    occurred_at: AwareDatetime = Field(alias="occurredAt")
+    commit_count: int = Field(strict=True, ge=0, alias="commitCount")
+
+
+class _CommitContributions(BaseModel):
+    page_info: _PageInfo = Field(alias="pageInfo")
+    nodes: list[_CommitContribution]
+
+
+class _ContributedRepository(BaseModel):
+    name_with_owner: str = Field(alias="nameWithOwner")
+
+
+class _RepositoryCommitContributions(BaseModel):
+    repository: _ContributedRepository
+    contributions: _CommitContributions
+
+
+class _ContributionsCollection(BaseModel):
+    commit_contributions_by_repository: list[_RepositoryCommitContributions] = Field(
+        alias="commitContributionsByRepository"
+    )
+
+
+class _ContributingUser(BaseModel):
+    contributions_collection: _ContributionsCollection = Field(alias="contributionsCollection")
+
+
+class _ContributionsData(BaseModel):
+    user: _ContributingUser | None
 
 
 def _is_pushed_since_commits_start(pushed_at: datetime | None) -> bool:
@@ -690,6 +743,80 @@ async def fetch_github_profile(
         (*public_scan.result(), *private_commits.commits),
         private_commits.repository_ids,
     )
+
+
+async def _fetch_commit_contributions(
+    github_client: GithubApiClient,
+    login: VerifiedGithubUsername,
+    window_variables: Mapping[str, str],
+    cursor: str | None,
+) -> tuple[_RepositoryCommitContributions, ...]:
+    try:
+        data = _ContributionsData.model_validate(
+            await _query(
+                github_client,
+                _COMMIT_CONTRIBUTIONS_QUERY,
+                {**window_variables, "login": login, "cursor": cursor},
+                {},
+            )
+        )
+    except ValidationError as error:
+        raise GithubRequestError("GitHub returned invalid commit contribution data") from error
+    if data.user is None:
+        raise ProfileNotFoundError(f"no GitHub user named {login!r}")
+    return tuple(data.user.contributions_collection.commit_contributions_by_repository)
+
+
+async def _all_repository_contributions(
+    github_client: GithubApiClient,
+    login: VerifiedGithubUsername,
+    window_variables: Mapping[str, str],
+    first_page: _RepositoryCommitContributions,
+) -> list[_CommitContribution]:
+    """Post: every day the repository has contributions on, from its first page and the pages after
+    it. The cursor reaches every repository's connection, so only this repository's page is read."""
+    name_with_owner = first_page.repository.name_with_owner
+    contributions = list(first_page.contributions.nodes)
+    cursor = first_page.contributions.page_info.next_cursor
+    seen_cursors: set[str] = set()
+    while cursor is not None:
+        if cursor in seen_cursors:
+            raise GithubRequestError("GitHub repeated a contribution pagination cursor")
+        seen_cursors.add(cursor)
+        page_by_repository = {
+            repository.repository.name_with_owner: repository.contributions
+            for repository in await _fetch_commit_contributions(
+                github_client, login, window_variables, cursor
+            )
+        }
+        if name_with_owner not in page_by_repository:
+            raise GithubRequestError("GitHub dropped a repository while paging its contributions")
+        contributions.extend(page_by_repository[name_with_owner].nodes)
+        cursor = page_by_repository[name_with_owner].page_info.next_cursor
+    return contributions
+
+
+async def fetch_commits_by_day(
+    github_client: GithubApiClient,
+    login: VerifiedGithubUsername,
+    since: datetime,
+    until: datetime,
+) -> MappingProxyType[date, int]:
+    """Pre: until is at most a year after since, GitHub's limit for one contributions collection.
+    Post: the account's commits per UTC day between since and until, summed across the up to 100
+    repositories GitHub lists, or ProfileNotFoundError."""
+    window_variables = {"from": since.isoformat(), "to": until.isoformat()}
+    commits_by_day: Counter[date] = Counter()
+    for first_page in await _fetch_commit_contributions(
+        github_client, login, window_variables, None
+    ):
+        for contribution in await _all_repository_contributions(
+            github_client, login, window_variables, first_page
+        ):
+            commits_by_day[contribution.occurred_at.astimezone(UTC).date()] += (
+                contribution.commit_count
+            )
+    return MappingProxyType(dict(commits_by_day))
 
 
 class _WebhookAction(BaseModel):

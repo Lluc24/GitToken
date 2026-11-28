@@ -1,5 +1,5 @@
 from collections import Counter
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from datetime import date, timedelta
 from enum import StrEnum
@@ -73,6 +73,8 @@ class DayActivity:
 
 
 HEATMAP_WEEKS = 53
+# GitHub's contributionsCollection spans at most a year, and 52 weeks back to a Sunday stay within it.
+COMMIT_CALENDAR_WEEKS = 52
 DAYS_PER_WEEK = 7
 _NO_ACTIVITY = DayActivity(0, 0)
 
@@ -290,40 +292,48 @@ class LeaderboardEntry:
         return rarity_for(self.total_tokens)
 
 
-def _activity_level(activity: DayActivity, quartile_tokens: tuple[int, ...]) -> int:
-    """Pre: quartile_tokens are the quartiles of the window's tokens on days with agent commits.
-    Post: 0 for a day without agent commits, else 1 to 4 by quartile, as GitHub shades its graph."""
-    level = 0
-    if activity.commits:
-        level = 1 + sum(activity.tokens > quartile for quartile in quartile_tokens)
-    return level
+def _shade_level(value: int, quartiles: tuple[int, ...]) -> int:
+    """Pre: the day is active and quartiles are those of the window's active days.
+    Post: 1 to 4 by quartile, as GitHub shades its graph."""
+    return 1 + sum(value > quartile for quartile in quartiles)
 
 
-def _quartile_tokens(daily_activities: list[DayActivity]) -> tuple[int, ...]:
-    """Post: the first, second and third quartiles of tokens on days with agent commits; empty
-    if there are none."""
-    active_tokens = sorted(activity.tokens for activity in daily_activities if activity.commits)
+def _quartiles(active_values: list[int]) -> tuple[int, ...]:
+    """Post: the first, second and third quartiles of the values on active days; empty if there are none."""
+    ordered_values = sorted(active_values)
     quartiles: tuple[int, ...] = ()
-    if active_tokens:
-        quartiles = tuple(active_tokens[len(active_tokens) * quarter // 4] for quarter in (1, 2, 3))
+    if ordered_values:
+        quartiles = tuple(
+            ordered_values[len(ordered_values) * quarter // 4] for quarter in (1, 2, 3)
+        )
     return quartiles
+
+
+def window_first_day(today: date, weeks: int) -> date:
+    """Post: the Sunday that starts the window of weeks whose last week holds today."""
+    return today - timedelta(
+        days=(today.weekday() + 1) % DAYS_PER_WEEK + DAYS_PER_WEEK * (weeks - 1)
+    )
+
+
+def _window_days(first_day: date, today: date) -> list[date]:
+    return [first_day + timedelta(days=offset) for offset in range((today - first_day).days + 1)]
 
 
 def heatmap(profile: GithubProfile, today: date) -> Heatmap:
     """Post: the 53 weeks up to today, Sunday first, one cell per day in date order, each shaded by its tokens."""
-    first_day = today - timedelta(
-        days=(today.weekday() + 1) % DAYS_PER_WEEK + DAYS_PER_WEEK * (HEATMAP_WEEKS - 1)
-    )
-    days = [first_day + timedelta(days=offset) for offset in range((today - first_day).days + 1)]
+    days = _window_days(window_first_day(today, HEATMAP_WEEKS), today)
     activity_by_day = profile.activity_by_day
     daily_activities = [activity_by_day.get(day, _NO_ACTIVITY) for day in days]
-    quartile_tokens = _quartile_tokens(daily_activities)
+    quartile_tokens = _quartiles(
+        [activity.tokens for activity in daily_activities if activity.commits]
+    )
     return Heatmap(
         cells=tuple(
             HeatmapCell(
                 offset // DAYS_PER_WEEK,
                 offset % DAYS_PER_WEEK,
-                _activity_level(activity, quartile_tokens),
+                _shade_level(activity.tokens, quartile_tokens) if activity.commits else 0,
             )
             for offset, activity in enumerate(daily_activities)
         ),
@@ -335,3 +345,14 @@ def heatmap(profile: GithubProfile, today: date) -> Heatmap:
         total_tokens=sum(activity.tokens for activity in daily_activities),
         agent_commits=sum(activity.commits for activity in daily_activities),
     )
+
+
+def commit_levels(
+    commits_by_day: Mapping[date, int], first_day: date, today: date
+) -> tuple[int, ...]:
+    """Pre: first_day is a Sunday no later than today.
+    Post: one level per day from first_day to today: 0 for no commits, else 1 to 4 by quartile of
+    commits on days with any."""
+    daily_commits = [commits_by_day.get(day, 0) for day in _window_days(first_day, today)]
+    quartiles = _quartiles([commits for commits in daily_commits if commits])
+    return tuple(_shade_level(commits, quartiles) if commits else 0 for commits in daily_commits)

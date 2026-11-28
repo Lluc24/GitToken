@@ -1,6 +1,6 @@
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager, suppress
-from datetime import UTC, date, datetime, timedelta
+from datetime import UTC, date, datetime, time, timedelta
 from time import perf_counter
 
 import sentry_sdk
@@ -17,6 +17,7 @@ from gittoken.db import (
     save_profile,
 )
 from gittoken.domain import (
+    COMMIT_CALENDAR_WEEKS,
     AccountDisconnected,
     Avatar,
     ConsentWithdrawal,
@@ -30,6 +31,8 @@ from gittoken.domain import (
     RepositoriesRevoked,
     SlackNotificationError,
     VerifiedGithubUsername,
+    commit_levels,
+    window_first_day,
 )
 from gittoken.github import (
     GithubApiClient,
@@ -38,6 +41,7 @@ from gittoken.github import (
     GithubOauthClient,
     fetch_authorizing_user_id,
     fetch_avatar,
+    fetch_commits_by_day,
     fetch_github_profile,
     fetch_personal_installation,
 )
@@ -112,6 +116,20 @@ async def lookup_profile(
         event="profile_lookup", cache_hit=cache_hit, duration_seconds=elapsed_seconds()
     ).info("Profile lookup completed")
     return profile
+
+
+async def lookup_commit_levels(
+    github_client: GithubApiClient, login: VerifiedGithubUsername
+) -> tuple[int, ...]:
+    """Post: one level per UTC day of the 52 weeks up to today, Sunday first, shaded by all the
+    account's commits GitHub counts as contributions."""
+    now = datetime.now(UTC)
+    first_day = window_first_day(now.date(), COMMIT_CALENDAR_WEEKS)
+    with _logged_failure("commits_upstream_error", "Commit lookup failed", (GithubRequestError,)):
+        commits_by_day = await fetch_commits_by_day(
+            github_client, login, datetime.combine(first_day, time(), UTC), now
+        )
+    return commit_levels(commits_by_day, first_day, now.date())
 
 
 async def fetch_fresh_leaderboard(supabase_client: SupabaseClient) -> tuple[LeaderboardEntry, ...]:

@@ -36,6 +36,7 @@ from gittoken.application import (
     fetch_profile_avatar,
     find_installation_login,
     finish_authorized_installation,
+    lookup_commit_levels,
     lookup_profile,
     report_profile_search,
     today_utc,
@@ -158,6 +159,14 @@ class ActivityResponse(BaseModel):
     month_labels: list[MonthLabelResponse]
 
 
+class CommitsResponse(BaseModel):
+    """Levels run one per day from the Sunday that starts the 52-week window up to today (UTC), so
+    day i sits in week column i // 7 and weekday row i % 7; 0 is no commits and 1 to 4 are the
+    quartiles of commits on active days."""
+
+    levels: list[Annotated[int, Field(ge=0, le=4)]]
+
+
 class ProfileSearchEvent(BaseModel):
     login: Annotated[VerifiedGithubUsername, Field(pattern=GITHUB_LOGIN_PATTERN)]
 
@@ -178,7 +187,7 @@ class RarityResponse(BaseModel):
     min_tokens: int
 
 
-async def _profile_or_http_error(lookup: asyncio.Task[GithubProfile]) -> GithubProfile:
+async def _lookup_or_http_error[Result](lookup: Awaitable[Result]) -> Result:
     try:
         return await asyncio.shield(lookup)
     except ProfileNotFoundError as error:
@@ -339,6 +348,17 @@ def _add_github_app_routes(
                 ) from error
 
 
+def _add_commits_route(app: FastAPI, github_client: GithubApiClient) -> None:
+    @app.get("/v1/users/{login}/commits")
+    async def get_user_commits(
+        login: Annotated[VerifiedGithubUsername, Path(pattern=GITHUB_LOGIN_PATTERN)],
+        response: Response,
+    ) -> CommitsResponse:
+        levels = await _lookup_or_http_error(lookup_commit_levels(github_client, login))
+        response.headers["Cache-Control"] = _DAILY_CACHE_CONTROL
+        return CommitsResponse(levels=list(levels))
+
+
 def _add_profile_search_route(app: FastAPI, slack_client: SlackActivityClient) -> None:
     @app.post("/v1/events/profile-search", status_code=status.HTTP_202_ACCEPTED)
     async def receive_profile_search(event: ProfileSearchEvent) -> None:
@@ -392,7 +412,7 @@ def create_app() -> FastAPI:
         login: Annotated[VerifiedGithubUsername, Path(pattern=GITHUB_LOGIN_PATTERN)],
         response: Response,
     ) -> ProfileTokensResponse:
-        profile = await _profile_or_http_error(profile_lookups.start_or_join(login))
+        profile = await _lookup_or_http_error(profile_lookups.start_or_join(login))
         response.headers["Cache-Control"] = _DAILY_CACHE_CONTROL
         return ProfileTokensResponse(
             login=profile.login,
@@ -408,7 +428,7 @@ def create_app() -> FastAPI:
         login: Annotated[VerifiedGithubUsername, Path(pattern=GITHUB_LOGIN_PATTERN)],
         response: Response,
     ) -> ActivityResponse:
-        profile = await _profile_or_http_error(profile_lookups.start_or_join(login))
+        profile = await _lookup_or_http_error(profile_lookups.start_or_join(login))
         activity_heatmap = heatmap(profile, today_utc())
         response.headers["Cache-Control"] = _DAILY_CACHE_CONTROL
         return ActivityResponse(
@@ -421,6 +441,7 @@ def create_app() -> FastAPI:
             ],
         )
 
+    _add_commits_route(app, github_client)
     _add_profile_search_route(app, slack_client)
 
     @app.get("/v1/badges/{login}.svg")
