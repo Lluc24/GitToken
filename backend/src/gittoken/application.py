@@ -1,10 +1,12 @@
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager, suppress
+from dataclasses import dataclass
 from datetime import UTC, date, datetime, time, timedelta
 from time import perf_counter
 
 import sentry_sdk
 from loguru import logger
+from pydantic import SecretStr
 
 from gittoken.db import (
     SupabaseClient,
@@ -21,8 +23,10 @@ from gittoken.domain import (
     AccountDisconnected,
     Avatar,
     ConsentWithdrawal,
+    GithubAuthorizationCode,
     GithubProfile,
     GithubRequestError,
+    GithubUser,
     InstallationAuthorization,
     InstallationId,
     LeaderboardEntry,
@@ -39,12 +43,14 @@ from gittoken.github import (
     GithubApp,
     GithubAvatarClient,
     GithubOauthClient,
-    fetch_authorizing_user_id,
+    fetch_authorizing_user,
     fetch_avatar,
     fetch_commits_by_day,
     fetch_github_profile,
     fetch_personal_installation,
+    has_active_installation,
 )
+from gittoken.session import decode_session, encode_session
 from gittoken.slack import SlackActivityClient, notify_profile_search
 
 # A verified owner can authorize again at will, so a profile scanned this recently is kept to
@@ -200,10 +206,10 @@ async def finish_authorized_installation(
     installation = await fetch_personal_installation(
         github_client, github_app, authorization.installation_id, now
     )
-    authorizing_user_id = await fetch_authorizing_user_id(
+    authorizing_user = await fetch_authorizing_user(
         oauth_client, github_client, github_app, authorization.code
     )
-    if authorizing_user_id == installation.github_id:
+    if authorizing_user.github_id == installation.github_id:
         await delete_profile_saved_before(
             supabase_client, installation.github_id, now - _MINIMUM_RESCAN_INTERVAL
         )
@@ -212,6 +218,47 @@ async def finish_authorized_installation(
             "Installation setup authorized by a user other than its account"
         )
     return installation.login
+
+
+@dataclass(frozen=True)
+class Session:
+    user: GithubUser
+    is_app_installed: bool
+
+
+@dataclass(frozen=True)
+class SignIn:
+    session: Session
+    session_token: str
+
+
+async def sign_in(
+    oauth_client: GithubOauthClient,
+    github_client: GithubApiClient,
+    github_app: GithubApp,
+    session_secret: SecretStr,
+    code: GithubAuthorizationCode,
+) -> SignIn:
+    """Post: a session for the GitHub user who authorized the app with code, or
+    InvalidAuthorizationCodeError."""
+    now = datetime.now(UTC)
+    with _logged_failure("sign_in_upstream_error", "Sign-in failed", (GithubRequestError,)):
+        user = await fetch_authorizing_user(oauth_client, github_client, github_app, code)
+        is_installed = await has_active_installation(github_client, github_app, user, now)
+    return SignIn(Session(user, is_installed), encode_session(session_secret, user, now))
+
+
+async def find_session(
+    github_client: GithubApiClient,
+    github_app: GithubApp,
+    session_secret: SecretStr,
+    session_token: str,
+) -> Session:
+    """Post: InvalidSessionError when session_token is forged, malformed or expired."""
+    now = datetime.now(UTC)
+    user = decode_session(session_secret, session_token, now)
+    with _logged_failure("session_upstream_error", "Session lookup failed", (GithubRequestError,)):
+        return Session(user, await has_active_installation(github_client, github_app, user, now))
 
 
 async def report_profile_search(

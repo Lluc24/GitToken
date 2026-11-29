@@ -152,6 +152,10 @@ class OrganizationInstallationError(Exception):
     pass
 
 
+class InvalidSessionError(Exception):
+    pass
+
+
 class InvalidAuthorizationCodeError(Exception):
     pass
 
@@ -182,6 +186,12 @@ InstallationId = NewType("InstallationId", int)
 
 @dataclass(frozen=True)
 class PersonalInstallation:
+    github_id: GithubUserId
+    login: VerifiedGithubUsername
+
+
+@dataclass(frozen=True)
+class GithubUser:
     github_id: GithubUserId
     login: VerifiedGithubUsername
 

@@ -1,14 +1,14 @@
-import { Link, useSearchParams } from "react-router-dom";
-import { useProfileTokens } from "./api";
+import { useEffect, useRef, useState } from "react";
+import { Link } from "react-router-dom";
+import { type Session, useSession, useSignOut } from "./api";
 import { pressableClassName } from "./glass";
-import type { GithubLogin } from "./login";
-import { parseConnectedKey, searchFocusPath } from "./paths";
+import { profilePath, signInPath } from "./paths";
 
 const buttonClassName =
   "flex items-center gap-1.5 rounded-full px-3.5 py-2 font-semibold text-sm";
 const enabledClassName = `${buttonClassName} bg-night text-white dark:bg-white dark:text-night ${pressableClassName}`;
-
-type ConnectGithubProps = { login: GithubLogin | null; onNavigate: () => void };
+const menuItemClassName =
+  "block w-full rounded-xl px-3 py-2 text-left hover:bg-night/10 dark:hover:bg-white/10";
 
 function GithubMark() {
   return (
@@ -23,33 +23,92 @@ function GithubMark() {
   );
 }
 
-function SearchFirstLink({ onNavigate }: { onNavigate: () => void }) {
+function ConnectedMenu({ session }: { session: Session }) {
+  const [isOpen, setIsOpen] = useState(false);
+  const signOut = useSignOut();
+  const containerRef = useRef<HTMLDivElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
+
+  useEffect(() => {
+    const listeners = new AbortController();
+    if (isOpen) {
+      const closeWhenOutside = (event: Event) => {
+        if (
+          event.target instanceof Node &&
+          !containerRef.current?.contains(event.target)
+        ) {
+          setIsOpen(false);
+        }
+      };
+      const options = { signal: listeners.signal };
+      document.addEventListener("pointerdown", closeWhenOutside, options);
+      document.addEventListener("focusin", closeWhenOutside, options);
+      document.addEventListener(
+        "keydown",
+        (event) => {
+          if (event.key === "Escape") {
+            setIsOpen(false);
+            triggerRef.current?.focus();
+          }
+        },
+        options,
+      );
+    }
+    return () => listeners.abort();
+  }, [isOpen]);
+
   return (
-    <Link
-      to={searchFocusPath}
-      onClick={onNavigate}
-      aria-label="Connect GitHub: search your username first"
-      className={enabledClassName}
-    >
-      <GithubMark />
-      Connect
-    </Link>
+    <div ref={containerRef} className="relative">
+      <button
+        ref={triggerRef}
+        type="button"
+        aria-expanded={isOpen}
+        aria-controls="connected-menu"
+        aria-label={`Connected as ${session.login}`}
+        onClick={() => setIsOpen(!isOpen)}
+        className={enabledClassName}
+      >
+        <GithubMark />
+        Connected
+      </button>
+      {isOpen && (
+        <ul
+          id="connected-menu"
+          className="absolute top-full right-0 z-10 mt-2 w-56 rounded-2xl border border-night/10 bg-white p-1.5 text-sm shadow-xl dark:border-white/20 dark:bg-night"
+        >
+          <li>
+            <Link
+              to={profilePath(session.login)}
+              onClick={() => setIsOpen(false)}
+              className={menuItemClassName}
+            >
+              My profile
+            </Link>
+          </li>
+          <li>
+            <a href={session.installUrl} className={menuItemClassName}>
+              Manage repos on GitHub
+            </a>
+          </li>
+          <li>
+            <button
+              type="button"
+              disabled={signOut.isPending}
+              onClick={() => signOut.mutate()}
+              className={menuItemClassName}
+            >
+              Sign out
+            </button>
+          </li>
+        </ul>
+      )}
+    </div>
   );
 }
 
-function ProfileConnectLink({
-  login,
-  onNavigate,
-}: {
-  login: GithubLogin;
-  onNavigate: () => void;
-}) {
-  const [searchParams] = useSearchParams();
-  const profileTokens = useProfileTokens(
-    login,
-    parseConnectedKey(searchParams),
-  );
-  if (profileTokens.isPending) {
+export function ConnectGithub() {
+  const session = useSession();
+  if (session.isPending) {
     return (
       <button
         type="button"
@@ -62,13 +121,25 @@ function ProfileConnectLink({
       </button>
     );
   }
-  if (profileTokens.isError) {
-    return <SearchFirstLink onNavigate={onNavigate} />;
+  if (session.isError || session.data === null) {
+    return (
+      <a
+        href={signInPath}
+        aria-label="Connect GitHub"
+        className={enabledClassName}
+      >
+        <GithubMark />
+        Connect
+      </a>
+    );
   }
-  const connectLabel = `Connect GitHub as ${profileTokens.data.login}`;
+  if (session.data.isAppInstalled) {
+    return <ConnectedMenu session={session.data} />;
+  }
+  const connectLabel = `Connect GitHub as ${session.data.login}`;
   return (
     <a
-      href={profileTokens.data.installUrl}
+      href={session.data.installUrl}
       aria-label={connectLabel}
       title={connectLabel}
       className={enabledClassName}
@@ -76,13 +147,5 @@ function ProfileConnectLink({
       <GithubMark />
       Connect
     </a>
-  );
-}
-
-export function ConnectGithub({ login, onNavigate }: ConnectGithubProps) {
-  return login === null ? (
-    <SearchFirstLink onNavigate={onNavigate} />
-  ) : (
-    <ProfileConnectLink login={login} onNavigate={onNavigate} />
   );
 }

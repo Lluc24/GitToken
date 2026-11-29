@@ -7,6 +7,7 @@ from datetime import UTC, date, datetime, time, timedelta
 from hashlib import sha256
 from types import MappingProxyType
 from typing import Literal, NewType, Self
+from urllib.parse import urlencode
 
 import httpx
 import jwt
@@ -31,6 +32,7 @@ from gittoken.domain import (
     GithubAuthorizationCode,
     GithubProfile,
     GithubRequestError,
+    GithubUser,
     GithubUserId,
     InstallationId,
     InstallationNotFoundError,
@@ -88,6 +90,11 @@ def github_app_install_url(github_app: GithubApp, github_id: GithubUserId) -> st
     """Post: the page that installs the app on that account, skipping GitHub's account picker.
     GitHub answers 404 to anyone who cannot install on that account."""
     return f"https://github.com/apps/{github_app.slug}/installations/new/permissions?target_id={github_id}"
+
+
+def github_sign_in_url(github_app: GithubApp, state: str) -> str:
+    """Post: GitHub hands state back with the authorization code."""
+    return f"{_OAUTH_URL}/login/oauth/authorize?{urlencode({'client_id': github_app.client_id, 'state': state})}"
 
 
 def load_github_app_private_key(private_key_pem: SecretStr) -> RSAPrivateKey:
@@ -591,6 +598,7 @@ class _BadVerificationCode(BaseModel):
 
 class _AuthenticatedUser(BaseModel):
     id: int
+    login: str = Field(pattern=GITHUB_LOGIN_PATTERN)
 
 
 _ACCESS_TOKEN_ANSWER = TypeAdapter(_UserAccessToken | _BadVerificationCode)
@@ -613,13 +621,13 @@ async def _revoke_user_token(
         raise GithubRequestError("GitHub could not revoke the user's token") from error
 
 
-async def fetch_authorizing_user_id(
+async def fetch_authorizing_user(
     oauth_client: GithubOauthClient,
     github_client: GithubApiClient,
     github_app: GithubApp,
     code: GithubAuthorizationCode,
-) -> GithubUserId:
-    """Post: the id of the GitHub user who authorized the app with code, or
+) -> GithubUser:
+    """Post: the GitHub user who authorized the app with code, or
     InvalidAuthorizationCodeError for a used, expired or forged code. Any other OAuth answer
     raises GithubRequestError. The user's token is revoked whether or not reading the user
     worked."""
@@ -643,7 +651,7 @@ async def fetch_authorizing_user_id(
         user = await _request_rest(github_client, user_request, _AUTHENTICATED_USER)
     finally:
         await _revoke_user_token(github_client, github_app, access_token)
-    return GithubUserId(user.id)
+    return GithubUser(GithubUserId(user.id), VerifiedGithubUsername(user.login))
 
 
 async def _revoke_installation_token(
@@ -656,6 +664,30 @@ async def _revoke_installation_token(
         response.raise_for_status()
     except httpx.HTTPError as error:
         raise GithubRequestError("GitHub could not revoke the installation token") from error
+
+
+async def _fetch_active_installation(
+    github_client: GithubApiClient,
+    github_app: GithubApp,
+    login: VerifiedGithubUsername,
+    now: datetime,
+) -> _Installation | None:
+    """Post: the installation on the login's account, or None when the account has not installed
+    the app or GitHub suspended the installation."""
+    installation = await _fetch_installation(
+        github_client, _app_authorization(github_app, now), f"/users/{login}/installation"
+    )
+    if installation is not None and installation.suspended_at is None:
+        return installation
+    return None
+
+
+async def has_active_installation(
+    github_client: GithubApiClient, github_app: GithubApp, user: GithubUser, now: datetime
+) -> bool:
+    """Post: whether the app is installed, and not suspended, on that user's own account."""
+    installation = await _fetch_active_installation(github_client, github_app, user.login, now)
+    return installation is not None and installation.account.id == user.github_id
 
 
 @dataclass(frozen=True)
@@ -675,10 +707,8 @@ async def _fetch_private_commits(
     and granted to the app; none when the account has not installed it or GitHub suspended the
     installation. The installation token is revoked before returning or raising."""
     private_commits = _PrivateCommits((), ())
-    installation = await _fetch_installation(
-        github_client, _app_authorization(github_app, now), f"/users/{login}/installation"
-    )
-    if installation is not None and installation.suspended_at is None:
+    installation = await _fetch_active_installation(github_client, github_app, login, now)
+    if installation is not None:
         if installation.account.id != github_id:
             raise GithubRequestError(f"the installation of {login!r} is on another account")
         token_request = github_client.build_request(

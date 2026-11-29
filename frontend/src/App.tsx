@@ -179,10 +179,7 @@ export function App() {
             </Link>
           </nav>
           <div className="flex items-center gap-1">
-            <ConnectGithub
-              login={lastLogin}
-              onNavigate={() => setIsMenuOpen(false)}
-            />
+            <ConnectGithub />
             <ThemeToggle />
             <button
               type="button"

@@ -1,15 +1,18 @@
 import asyncio
 import logging
+import secrets
 import sys
 from collections.abc import AsyncIterator, Awaitable, Callable, Coroutine
 from contextlib import asynccontextmanager, suppress
 from functools import partial
+from types import MappingProxyType
 from typing import Annotated
 from uuid import uuid4
 
 import sentry_sdk
 from fastapi import (
     BackgroundTasks,
+    Cookie,
     FastAPI,
     Header,
     HTTPException,
@@ -36,10 +39,12 @@ from gittoken.application import (
     fetch_fresh_leaderboard,
     fetch_profile_avatar,
     find_installation_login,
+    find_session,
     finish_authorized_installation,
     lookup_commit_levels,
     lookup_profile,
     report_profile_search,
+    sign_in,
     today_utc,
     withdraw_consent,
 )
@@ -66,6 +71,7 @@ from gittoken.domain import (
     InstallationId,
     InstallationNotFoundError,
     InvalidAuthorizationCodeError,
+    InvalidSessionError,
     InvalidWebhookError,
     OrganizationInstallationError,
     ProfileNotFoundError,
@@ -83,9 +89,11 @@ from gittoken.github import (
     create_github_avatar_client,
     create_github_oauth_client,
     github_app_install_url,
+    github_sign_in_url,
     load_github_app_private_key,
     parse_webhook,
 )
+from gittoken.session import SESSION_LIFETIME
 from gittoken.slack import SlackActivityClient, create_slack_activity_client
 
 # Profiles are rescanned at most daily, so the CDN may keep these responses for a day.
@@ -96,6 +104,11 @@ _SCANNING_CACHE_CONTROL = "public, max-age=0, s-maxage=60"
 # Badge errors are drawn as a card with status 200, as a broken image explains nothing in a README.
 _BADGE_ERROR_CACHE_CONTROL = "public, max-age=0, s-maxage=600"
 _SLACK_WEBHOOK_URL_PREFIX = "https://hooks.slack.com/"
+_NO_STORE = "no-store"
+_NO_STORE_HEADERS = MappingProxyType({"Cache-Control": _NO_STORE})
+_SESSION_COOKIE = "gittoken_session"
+_SIGN_IN_STATE_COOKIE = "gittoken_sign_in_state"
+_SIGN_IN_STATE_LIFETIME_SECONDS = 600
 
 
 class ApiSettings(BaseSettings):
@@ -113,6 +126,7 @@ class ApiSettings(BaseSettings):
     github_app_client_id: str = Field(min_length=1)
     github_app_client_secret: SecretStr
     slack_activity_webhook_url: SecretStr
+    session_secret: SecretStr = Field(min_length=32)
 
     @property
     def github_app(self) -> GithubApp:
@@ -140,6 +154,11 @@ class ProfileTokensResponse(BaseModel):
     total_tokens: int
     rarity: Rarity
     tokens_by_agent: dict[Agent, int]
+
+
+class SessionResponse(BaseModel):
+    login: str
+    is_app_installed: bool
     install_url: str
 
 
@@ -192,13 +211,13 @@ async def _lookup_or_http_error[Result](lookup: Awaitable[Result]) -> Result:
         return await lookup
     except ProfileNotFoundError as error:
         raise HTTPException(
-            status.HTTP_404_NOT_FOUND, str(error), headers={"Cache-Control": "no-store"}
+            status.HTTP_404_NOT_FOUND, str(error), headers=_NO_STORE_HEADERS
         ) from error
     except (GithubRequestError, ProfileStoreError) as error:
         raise HTTPException(
             status.HTTP_502_BAD_GATEWAY,
             "Profile lookup unavailable",
-            headers={"Cache-Control": "no-store"},
+            headers=_NO_STORE_HEADERS,
         ) from error
 
 
@@ -263,57 +282,179 @@ async def _badge_response(
     return _svg_response(render_scanning_card(login, theme), _SCANNING_CACHE_CONTROL)
 
 
-def _add_github_app_routes(
-    app: FastAPI,
+async def _finish_sign_in(
+    github_app: GithubApp,
+    github_client: GithubApiClient,
+    oauth_client: GithubOauthClient,
+    session_secret: SecretStr,
+    code: GithubAuthorizationCode,
+) -> RedirectResponse:
+    """Post: session cookie set; redirects to the profile, or to the install page when the app is
+    not installed."""
+    try:
+        signed_in = await sign_in(oauth_client, github_client, github_app, session_secret, code)
+    except InvalidAuthorizationCodeError as error:
+        raise HTTPException(
+            status.HTTP_400_BAD_REQUEST, str(error), headers=_NO_STORE_HEADERS
+        ) from error
+    except GithubRequestError as error:
+        raise HTTPException(
+            status.HTTP_502_BAD_GATEWAY, "GitHub sign-in unavailable", headers=_NO_STORE_HEADERS
+        ) from error
+    user = signed_in.session.user
+    response = RedirectResponse(
+        f"/{user.login}"
+        if signed_in.session.is_app_installed
+        else github_app_install_url(github_app, user.github_id),
+        status.HTTP_303_SEE_OTHER,
+        headers=_NO_STORE_HEADERS,
+    )
+    response.set_cookie(
+        _SESSION_COOKIE,
+        signed_in.session_token,
+        max_age=int(SESSION_LIFETIME.total_seconds()),
+        httponly=True,
+        secure=True,
+        samesite="lax",
+    )
+    response.delete_cookie(_SIGN_IN_STATE_COOKIE)
+    return response
+
+
+async def _finish_installation(
     github_app: GithubApp,
     github_client: GithubApiClient,
     oauth_client: GithubOauthClient,
     supabase_client: SupabaseClient,
+    installation: InstallationAuthorization | InstallationId,
+) -> RedirectResponse:
+    """Post: the browser heads to the installation's profile. An InstallationAuthorization, which
+    carries the code of a user who authorized the app, also has the profile rescanned."""
+    try:
+        match installation:
+            case InstallationAuthorization():
+                login = await finish_authorized_installation(
+                    github_client, oauth_client, supabase_client, github_app, installation
+                )
+            case _:
+                login = await find_installation_login(github_client, github_app, installation)
+    except InvalidAuthorizationCodeError as error:
+        raise HTTPException(
+            status.HTTP_400_BAD_REQUEST, str(error), headers=_NO_STORE_HEADERS
+        ) from error
+    except OrganizationInstallationError as error:
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_CONTENT, str(error), headers=_NO_STORE_HEADERS
+        ) from error
+    except InstallationNotFoundError as error:
+        raise HTTPException(
+            status.HTTP_404_NOT_FOUND, str(error), headers=_NO_STORE_HEADERS
+        ) from error
+    except (GithubRequestError, ProfileStoreError) as error:
+        raise HTTPException(
+            status.HTTP_502_BAD_GATEWAY,
+            "GitHub App setup unavailable",
+            headers=_NO_STORE_HEADERS,
+        ) from error
+    # A fresh key for the profile page to pass on to its API requests, past the CDN's
+    # copies from before the install.
+    return RedirectResponse(
+        f"/{login}?connected={uuid4().hex[:8]}",
+        status.HTTP_303_SEE_OTHER,
+        headers=_NO_STORE_HEADERS,
+    )
+
+
+def _add_session_routes(
+    app: FastAPI, github_app: GithubApp, github_client: GithubApiClient, session_secret: SecretStr
+) -> None:
+    @app.get("/v1/session/sign-in")
+    def start_sign_in() -> RedirectResponse:
+        """GitHub sends the browser back to /v1/github-app/setup."""
+        state = secrets.token_urlsafe(32)
+        response = RedirectResponse(
+            github_sign_in_url(github_app, state),
+            status.HTTP_303_SEE_OTHER,
+            headers=_NO_STORE_HEADERS,
+        )
+        response.set_cookie(
+            _SIGN_IN_STATE_COOKIE,
+            state,
+            max_age=_SIGN_IN_STATE_LIFETIME_SECONDS,
+            httponly=True,
+            secure=True,
+            samesite="lax",
+        )
+        return response
+
+    @app.get("/v1/session")
+    async def get_session(
+        response: Response,
+        session_token: Annotated[str, Cookie(alias=_SESSION_COOKIE)] = "",
+    ) -> SessionResponse | None:
+        """Post: null when the browser holds no valid session; a missing cookie is an empty,
+        so invalid, token."""
+        response.headers["Cache-Control"] = _NO_STORE
+        try:
+            session = await find_session(github_client, github_app, session_secret, session_token)
+        except InvalidSessionError:
+            return None
+        except GithubRequestError as error:
+            raise HTTPException(
+                status.HTTP_502_BAD_GATEWAY, "Session unavailable", headers=_NO_STORE_HEADERS
+            ) from error
+        return SessionResponse(
+            login=session.user.login,
+            is_app_installed=session.is_app_installed,
+            install_url=github_app_install_url(github_app, session.user.github_id),
+        )
+
+    @app.post("/v1/session/sign-out", status_code=status.HTTP_204_NO_CONTENT)
+    def sign_out(response: Response) -> None:
+        response.headers["Cache-Control"] = _NO_STORE
+        response.delete_cookie(_SESSION_COOKIE)
+
+
+def _add_github_app_routes(
+    app: FastAPI,
+    github_app: GithubApp,
+    supabase_client: SupabaseClient,
+    finish_installation: Callable[
+        [InstallationAuthorization | InstallationId], Awaitable[RedirectResponse]
+    ],
+    finish_sign_in: Callable[[GithubAuthorizationCode], Awaitable[RedirectResponse]],
 ) -> None:
     @app.get("/v1/github-app/setup")
-    async def finish_github_app_setup(
-        installation_id: Annotated[InstallationId, Query(gt=0)],
+    async def finish_github_authorization(
+        installation_id: Annotated[InstallationId | None, Query(gt=0)] = None,
         code: Annotated[GithubAuthorizationCode | None, Query(min_length=1)] = None,
+        state: Annotated[str | None, Query(min_length=1)] = None,
+        error: Annotated[str | None, Query(min_length=1)] = None,
+        sign_in_state: Annotated[str | None, Cookie(alias=_SIGN_IN_STATE_COOKIE)] = None,
     ) -> RedirectResponse:
-        """GitHub sends the browser here after an install or a repository change, with code when
-        the user authorized the app; without it nothing is changed."""
-        no_store_headers = {"Cache-Control": "no-store"}
-        try:
-            login = (
-                await finish_authorized_installation(
-                    github_client,
-                    oauth_client,
-                    supabase_client,
-                    github_app,
-                    InstallationAuthorization(installation_id, code),
-                )
+        """GitHub sends the browser here after an install or a repository change, with
+        installation_id and with code when the user authorized the app, or after a sign-in started
+        at /v1/session/sign-in, with code and the state that route kept in a cookie, or with
+        error when the user declined."""
+        if error is not None:
+            return RedirectResponse("/", status.HTTP_303_SEE_OTHER, headers=_NO_STORE_HEADERS)
+        if installation_id is not None:
+            return await finish_installation(
+                InstallationAuthorization(installation_id, code)
                 if code is not None
-                else await find_installation_login(github_client, github_app, installation_id)
+                else installation_id
             )
-        except InvalidAuthorizationCodeError as error:
-            raise HTTPException(
-                status.HTTP_400_BAD_REQUEST, str(error), headers=no_store_headers
-            ) from error
-        except OrganizationInstallationError as error:
-            raise HTTPException(
-                status.HTTP_422_UNPROCESSABLE_CONTENT, str(error), headers=no_store_headers
-            ) from error
-        except InstallationNotFoundError as error:
-            raise HTTPException(
-                status.HTTP_404_NOT_FOUND, str(error), headers=no_store_headers
-            ) from error
-        except (GithubRequestError, ProfileStoreError) as error:
-            raise HTTPException(
-                status.HTTP_502_BAD_GATEWAY,
-                "GitHub App setup unavailable",
-                headers=no_store_headers,
-            ) from error
-        # A fresh key for the profile page to pass on to its API requests, past the CDN's
-        # copies from before the install.
-        return RedirectResponse(
-            f"/{login}?connected={uuid4().hex[:8]}",
-            status.HTTP_303_SEE_OTHER,
-            headers=no_store_headers,
+        if (
+            code is not None
+            and state is not None
+            and sign_in_state is not None
+            and secrets.compare_digest(state.encode(), sign_in_state.encode())
+        ):
+            return await finish_sign_in(code)
+        raise HTTPException(
+            status.HTTP_400_BAD_REQUEST,
+            "Sign-in expired; start again from GitToken",
+            headers=_NO_STORE_HEADERS,
         )
 
     @app.post("/v1/github-app/webhook", status_code=status.HTTP_204_NO_CONTENT)
@@ -359,6 +500,20 @@ def _add_profile_search_route(app: FastAPI, slack_client: SlackActivityClient) -
         answering, within its two-second timeout, as a serverless function may be frozen once it
         has answered; a failed send still answers 202."""
         await report_profile_search(slack_client, event.login)
+
+
+def _add_catalog_routes(app: FastAPI) -> None:
+    @app.get("/v1/agents")
+    def get_agents() -> list[AgentResponse]:
+        return [AgentResponse(agent=agent, name=name) for agent, name in NAME_BY_AGENT.items()]
+
+    @app.get("/v1/rarities")
+    def get_rarities() -> list[RarityResponse]:
+        """Post: lowest rarity first."""
+        return [
+            RarityResponse(rarity=rarity, min_tokens=min_tokens)
+            for rarity, min_tokens in MIN_TOKENS_BY_RARITY.items()
+        ]
 
 
 def create_app() -> FastAPI:
@@ -414,7 +569,6 @@ def create_app() -> FastAPI:
             total_tokens=profile.total_tokens,
             rarity=profile.rarity,
             tokens_by_agent=profile.tokens_by_agent,
-            install_url=github_app_install_url(github_app, profile.github_id),
         )
 
     @app.get("/v1/users/{login}/activity")
@@ -516,7 +670,7 @@ def create_app() -> FastAPI:
             raise HTTPException(
                 status.HTTP_502_BAD_GATEWAY,
                 "Leaderboard unavailable",
-                headers={"Cache-Control": "no-store"},
+                headers=_NO_STORE_HEADERS,
             ) from error
 
         response.headers["Cache-Control"] = (
@@ -529,20 +683,15 @@ def create_app() -> FastAPI:
             for entry in entries
         ]
 
-    _add_github_app_routes(app, github_app, github_client, oauth_client, supabase_client)
-
-    @app.get("/v1/agents")
-    def get_agents() -> list[AgentResponse]:
-        return [AgentResponse(agent=agent, name=name) for agent, name in NAME_BY_AGENT.items()]
-
-    @app.get("/v1/rarities")
-    def get_rarities() -> list[RarityResponse]:
-        """Post: lowest rarity first."""
-        return [
-            RarityResponse(rarity=rarity, min_tokens=min_tokens)
-            for rarity, min_tokens in MIN_TOKENS_BY_RARITY.items()
-        ]
-
+    _add_github_app_routes(
+        app,
+        github_app,
+        supabase_client,
+        partial(_finish_installation, github_app, github_client, oauth_client, supabase_client),
+        partial(_finish_sign_in, github_app, github_client, oauth_client, settings.session_secret),
+    )
+    _add_session_routes(app, github_app, github_client, settings.session_secret)
+    _add_catalog_routes(app)
     app.frontend("/", directory="frontend/dist")
     return app
 
