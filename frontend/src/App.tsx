@@ -67,11 +67,6 @@ function ProfileTokensResult({
         width={300}
         className="drop-shadow-[0_24px_40px_rgb(15_23_42/0.18)] dark:drop-shadow-[0_30px_50px_rgb(0_0_0/0.6)]"
       />
-      {data.includesPrivateRepositories && (
-        <p className="text-night/60 text-sm dark:text-white/60">
-          Includes the private repos {data.login} granted to GitToken.
-        </p>
-      )}
       <ShareCard
         login={data.login}
         totalTokens={data.totalTokens}

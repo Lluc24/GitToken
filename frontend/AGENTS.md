@@ -3,4 +3,5 @@ Start flat in src/. Split into folders, or add a layer, only when concrete code 
 - Pure types and functions (token formatting) stay free of React and fetch.
 - api.ts does the I/O: the client for the backend /v1 routes, parsed with zod. Components never call fetch; they use TanStack Query hooks over it.
 - Components have typed props. Accessible markup. No `any`, no non-null `!`, no `as` casts except `as const`: biome rejects them.
+- Minimal UI: icons and one-word labels over sentences. No explanatory copy, helper text or captions; if the UI needs explaining, redesign it.
 - Biome owns lint and format; `make check` (biome ci, tsc) passes before commit.
