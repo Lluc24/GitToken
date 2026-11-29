@@ -3,5 +3,8 @@
     { "source": "/leaderboard", "destination": "/index.html" },
     { "source": "/:login([^./]+)", "destination": "/index.html" },
     { "source": "/:login([^./]+)/badges", "destination": "/index.html" }
-  ]
+  ],
+  "git": {
+    "deploymentEnabled": { "**": false, "main": true }
+  }
 }
