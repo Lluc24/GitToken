@@ -154,7 +154,6 @@ class ProfileTokensResponse(BaseModel):
     total_tokens: int
     rarity: Rarity
     tokens_by_agent: dict[Agent, int]
-    includes_private_repositories: bool
 
 
 class SessionResponse(BaseModel):
@@ -570,7 +569,6 @@ def create_app() -> FastAPI:
             total_tokens=profile.total_tokens,
             rarity=profile.rarity,
             tokens_by_agent=profile.tokens_by_agent,
-            includes_private_repositories=profile.includes_private_repositories,
         )
 
     @app.get("/v1/users/{login}/activity")

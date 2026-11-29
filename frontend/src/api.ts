@@ -36,14 +36,12 @@ const profileTokensResponse = z.object({
   login: githubLogin,
   total_tokens: z.number(),
   rarity,
-  includes_private_repositories: z.boolean(),
 });
 
 export type ProfileTokens = {
   login: GithubLogin;
   totalTokens: number;
   rarity: Rarity;
-  includesPrivateRepositories: boolean;
 };
 
 async function fetchProfileTokens(
@@ -66,7 +64,6 @@ async function fetchProfileTokens(
     login: body.login,
     totalTokens: body.total_tokens,
     rarity: body.rarity,
-    includesPrivateRepositories: body.includes_private_repositories,
   };
 }
 
