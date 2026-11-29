@@ -1,7 +1,11 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { formatTokens } from "./format";
-import { raisedPrimaryActionClassName } from "./glass";
+import {
+  glassClassName,
+  pressableClassName,
+  raisedPrimaryActionClassName,
+} from "./glass";
 import type { GithubLogin } from "./login";
 import {
   badgesPagePath,
@@ -103,32 +107,47 @@ export function ShareCard({
       aria-label="Share this card"
       className="flex flex-col items-center gap-3"
     >
-      <button
-        type="button"
-        onClick={share}
-        className={`flex items-center gap-2 px-6 py-3 ${raisedPrimaryActionClassName}`}
-      >
-        <svg
-          viewBox="0 0 24 24"
-          className="size-5"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="2"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-          aria-hidden="true"
+      <div className="flex items-center gap-3">
+        <button
+          type="button"
+          onClick={share}
+          aria-label="Share"
+          title="Share"
+          className={`flex size-11 items-center justify-center ${raisedPrimaryActionClassName}`}
         >
-          <path d="M12 15V3m0 0L8 7m4-4 4 4" />
-          <path d="M8 10H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8a2 2 0 0 0-2-2h-2" />
-        </svg>
-        Share
-      </button>
-      <Link
-        to={badgesPagePath(login)}
-        className="py-2 text-night/60 dark:text-white/60 text-sm hover:text-night dark:hover:text-white"
-      >
-        Add it to your README
-      </Link>
+          <svg
+            viewBox="0 0 24 24"
+            className="size-5"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            aria-hidden="true"
+          >
+            <path d="M12 15V3m0 0L8 7m4-4 4 4" />
+            <path d="M8 10H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8a2 2 0 0 0-2-2h-2" />
+          </svg>
+        </button>
+        <Link
+          to={badgesPagePath(login)}
+          aria-label="Add this card to your README"
+          className={`flex h-11 items-center gap-1.5 rounded-full px-4 font-semibold text-night text-sm dark:text-white ${glassClassName} ${pressableClassName}`}
+        >
+          <svg
+            viewBox="0 0 24 24"
+            className="size-4"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2"
+            strokeLinecap="round"
+            aria-hidden="true"
+          >
+            <path d="M12 5v14M5 12h14" />
+          </svg>
+          README
+        </Link>
+      </div>
       <p
         role="status"
         className="min-h-5 text-night/60 dark:text-white/60 text-sm"

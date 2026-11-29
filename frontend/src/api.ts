@@ -30,7 +30,6 @@ const profileTokensResponse = z.object({
   login: githubLogin,
   total_tokens: z.number(),
   rarity,
-  includes_private_repositories: z.boolean(),
   install_url: z.url({ protocol: /^https$/, hostname: /^github\.com$/ }),
 });
 
@@ -38,7 +37,6 @@ export type ProfileTokens = {
   login: GithubLogin;
   totalTokens: number;
   rarity: Rarity;
-  includesPrivateRepositories: boolean;
   installUrl: string;
 };
 
@@ -62,7 +60,6 @@ async function fetchProfileTokens(
     login: body.login,
     totalTokens: body.total_tokens,
     rarity: body.rarity,
-    includesPrivateRepositories: body.includes_private_repositories,
     installUrl: body.install_url,
   };
 }
