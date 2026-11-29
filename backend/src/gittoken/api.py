@@ -448,7 +448,7 @@ def _add_github_app_routes(
             code is not None
             and state is not None
             and sign_in_state is not None
-            and secrets.compare_digest(state, sign_in_state)
+            and secrets.compare_digest(state.encode(), sign_in_state.encode())
         ):
             return await finish_sign_in(code)
         raise HTTPException(
