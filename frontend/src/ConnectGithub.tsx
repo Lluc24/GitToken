@@ -1,14 +1,14 @@
 import { useEffect, useRef, useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useLocation } from "react-router-dom";
 import { type Session, useSession, useSignOut } from "./api";
-import { pressableClassName } from "./glass";
+import { glassClassName, pressableClassName } from "./glass";
 import { profilePath, signInPath } from "./paths";
 
 const buttonClassName =
   "flex items-center gap-1.5 rounded-full px-3.5 py-2 font-semibold text-sm";
 const enabledClassName = `${buttonClassName} bg-night text-white dark:bg-white dark:text-night ${pressableClassName}`;
 const menuItemClassName =
-  "block w-full rounded-xl px-3 py-2 text-left hover:bg-night/10 dark:hover:bg-white/10";
+  "block w-full rounded-xl px-3 py-2 text-left hover:bg-white/60 dark:hover:bg-white/15";
 
 function GithubMark() {
   return (
@@ -28,6 +28,9 @@ function ConnectedMenu({ session }: { session: Session }) {
   const signOut = useSignOut();
   const containerRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
+  const ownProfilePath = profilePath(session.login);
+  const isOnOwnProfile =
+    useLocation().pathname.toLowerCase() === ownProfilePath.toLowerCase();
 
   useEffect(() => {
     const listeners = new AbortController();
@@ -64,30 +67,31 @@ function ConnectedMenu({ session }: { session: Session }) {
         type="button"
         aria-expanded={isOpen}
         aria-controls="connected-menu"
-        aria-label={`Connected as ${session.login}`}
         onClick={() => setIsOpen(!isOpen)}
         className={enabledClassName}
       >
         <GithubMark />
-        Connected
+        <span className="max-w-32 truncate">{session.login}</span>
       </button>
       {isOpen && (
         <ul
           id="connected-menu"
-          className="absolute top-full right-0 z-10 mt-2 w-56 rounded-2xl border border-night/10 bg-white p-1.5 text-sm shadow-xl dark:border-white/20 dark:bg-night"
+          className={`absolute top-full right-0 z-10 mt-3 w-max min-w-full rounded-2xl p-1 text-sm ${glassClassName}`}
         >
-          <li>
-            <Link
-              to={profilePath(session.login)}
-              onClick={() => setIsOpen(false)}
-              className={menuItemClassName}
-            >
-              My profile
-            </Link>
-          </li>
+          {!isOnOwnProfile && (
+            <li>
+              <Link
+                to={ownProfilePath}
+                onClick={() => setIsOpen(false)}
+                className={menuItemClassName}
+              >
+                Profile
+              </Link>
+            </li>
+          )}
           <li>
             <a href={session.installUrl} className={menuItemClassName}>
-              Manage repos on GitHub
+              Repos
             </a>
           </li>
           <li>

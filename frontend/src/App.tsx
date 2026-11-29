@@ -125,8 +125,13 @@ export function App() {
           <div className="absolute animate-drift rounded-full opacity-55 blur-[90px] motion-reduce:animate-none bottom-[-20%] left-[20%] size-[45vmax] bg-pink-300 dark:bg-fuchsia-500 [animation-delay:-12s]" />
         </div>
         <header
-          className={`sticky top-4 z-10 mx-auto mt-4 flex w-[calc(100%-2rem)] max-w-3xl flex-wrap items-center justify-between gap-x-1 py-2 pr-2 pl-4 ${isMenuOpen ? "rounded-[28px] sm:rounded-full" : "rounded-full"} ${glassClassName}`}
+          className={`sticky top-4 z-10 mx-auto mt-4 flex w-[calc(100%-2rem)] max-w-3xl flex-wrap items-center justify-between gap-x-1 py-2 pr-2 pl-4 ${isMenuOpen ? "rounded-[28px] sm:rounded-full" : "rounded-full"}`}
         >
+          {/* On its own layer: a backdrop filter on the header itself would stop the account menu from blurring the page. */}
+          <div
+            aria-hidden="true"
+            className={`absolute inset-0 -z-10 rounded-[inherit] ${glassClassName}`}
+          />
           <Link
             to={lastLogin === null ? homePath : profilePath(lastLogin)}
             className="flex items-center gap-2.5 font-bold text-lg tracking-tight"
