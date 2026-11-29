@@ -253,18 +253,12 @@ async def find_session(
     github_app: GithubApp,
     session_secret: SecretStr,
     session_token: str,
-) -> Session | None:
-    """Post: None when session_token is forged, malformed or expired."""
+) -> Session:
+    """Post: InvalidSessionError when session_token is forged, malformed or expired."""
     now = datetime.now(UTC)
     user = decode_session(session_secret, session_token, now)
-    if user is not None:
-        with _logged_failure(
-            "session_upstream_error", "Session lookup failed", (GithubRequestError,)
-        ):
-            return Session(
-                user, await has_active_installation(github_client, github_app, user, now)
-            )
-    return None
+    with _logged_failure("session_upstream_error", "Session lookup failed", (GithubRequestError,)):
+        return Session(user, await has_active_installation(github_client, github_app, user, now))
 
 
 async def report_profile_search(

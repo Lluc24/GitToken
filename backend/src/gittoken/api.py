@@ -71,6 +71,7 @@ from gittoken.domain import (
     InstallationId,
     InstallationNotFoundError,
     InvalidAuthorizationCodeError,
+    InvalidSessionError,
     InvalidWebhookError,
     OrganizationInstallationError,
     ProfileNotFoundError,
@@ -390,27 +391,24 @@ def _add_session_routes(
     @app.get("/v1/session")
     async def get_session(
         response: Response,
-        session_token: Annotated[str | None, Cookie(alias=_SESSION_COOKIE)] = None,
+        session_token: Annotated[str, Cookie(alias=_SESSION_COOKIE)] = "",
     ) -> SessionResponse | None:
-        """Post: null when the browser holds no valid session."""
+        """Post: null when the browser holds no valid session; a missing cookie is an empty,
+        so invalid, token."""
         response.headers["Cache-Control"] = _NO_STORE
         try:
-            session = (
-                await find_session(github_client, github_app, session_secret, session_token)
-                if session_token is not None
-                else None
-            )
+            session = await find_session(github_client, github_app, session_secret, session_token)
+        except InvalidSessionError:
+            return None
         except GithubRequestError as error:
             raise HTTPException(
                 status.HTTP_502_BAD_GATEWAY, "Session unavailable", headers=_NO_STORE_HEADERS
             ) from error
-        if session is not None:
-            return SessionResponse(
-                login=session.user.login,
-                is_app_installed=session.is_app_installed,
-                install_url=github_app_install_url(github_app, session.user.github_id),
-            )
-        return None
+        return SessionResponse(
+            login=session.user.login,
+            is_app_installed=session.is_app_installed,
+            install_url=github_app_install_url(github_app, session.user.github_id),
+        )
 
     @app.post("/v1/session/sign-out", status_code=status.HTTP_204_NO_CONTENT)
     def sign_out(response: Response) -> None:

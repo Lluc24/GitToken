@@ -152,6 +152,10 @@ class OrganizationInstallationError(Exception):
     pass
 
 
+class InvalidSessionError(Exception):
+    pass
+
+
 class InvalidAuthorizationCodeError(Exception):
     pass
 

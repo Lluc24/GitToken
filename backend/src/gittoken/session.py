@@ -3,7 +3,13 @@ from datetime import datetime, timedelta
 import jwt
 from pydantic import BaseModel, Field, SecretStr, ValidationError
 
-from gittoken.domain import GITHUB_LOGIN_PATTERN, GithubUser, GithubUserId, VerifiedGithubUsername
+from gittoken.domain import (
+    GITHUB_LOGIN_PATTERN,
+    GithubUser,
+    GithubUserId,
+    InvalidSessionError,
+    VerifiedGithubUsername,
+)
 
 SESSION_LIFETIME = timedelta(days=30)
 _ALGORITHM = "HS256"
@@ -25,14 +31,15 @@ def encode_session(secret: SecretStr, user: GithubUser, now: datetime) -> str:
     return jwt.encode(claims.model_dump(), secret.get_secret_value(), algorithm=_ALGORITHM)
 
 
-def decode_session(secret: SecretStr, token: str, now: datetime) -> GithubUser | None:
-    """Post: the user the token names, or None when it is forged, malformed or expired at now."""
+def decode_session(secret: SecretStr, token: str, now: datetime) -> GithubUser:
+    """Post: the user the token names, or InvalidSessionError when it is forged, malformed or
+    expired at now."""
     try:
         claims = _SessionClaims.model_validate(
             jwt.decode(token, secret.get_secret_value(), algorithms=[_ALGORITHM])
         )
-    except (jwt.InvalidTokenError, ValidationError):
-        return None
-    if now.timestamp() < claims.expires_at_seconds:
-        return GithubUser(GithubUserId(claims.github_id), VerifiedGithubUsername(claims.login))
-    return None
+    except (jwt.InvalidTokenError, ValidationError) as error:
+        raise InvalidSessionError("the session token is forged or malformed") from error
+    if now.timestamp() >= claims.expires_at_seconds:
+        raise InvalidSessionError("the session token has expired")
+    return GithubUser(GithubUserId(claims.github_id), VerifiedGithubUsername(claims.login))
