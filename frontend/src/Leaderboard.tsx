@@ -23,10 +23,6 @@ export function Leaderboard() {
   return (
     <section className={`w-full rounded-[32px] p-4 sm:p-6 ${glassClassName}`}>
       <h1 className="font-bold text-3xl tracking-tight">Leaderboard</h1>
-      <p className="mt-2 text-night/60 dark:text-white/60 text-sm">
-        Profiles scanned in the last day. Estimated tokens, not a global
-        ranking.
-      </p>
       {result.isPending ? (
         <p className="mt-4">Loading profiles...</p>
       ) : result.isError ? (

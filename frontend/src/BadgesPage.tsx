@@ -128,17 +128,12 @@ function SnippetBox({ label, text }: { label: string; text: string }) {
 
 function BadgeHeading({ badge }: { badge: WidgetBadge }) {
   return (
-    <div className="px-1">
-      <h2
-        id={`badge-${badge.id}`}
-        className="font-semibold text-xl tracking-tight"
-      >
-        {badge.name}
-      </h2>
-      <p className="text-night/60 dark:text-white/60 text-sm">
-        {badge.description}
-      </p>
-    </div>
+    <h2
+      id={`badge-${badge.id}`}
+      className="px-1 font-semibold text-xl tracking-tight"
+    >
+      {badge.name}
+    </h2>
   );
 }
 
@@ -213,7 +208,7 @@ function WidgetOnlySection({
       aria-labelledby={`badge-${badge.id}`}
       className={`rounded-[32px] p-4 sm:p-5 ${glassClassName}`}
     >
-      <div className="flex items-start gap-2">
+      <div className="flex items-center gap-2">
         <div className="min-w-0 flex-1">
           <BadgeHeading badge={badge} />
         </div>
@@ -245,13 +240,7 @@ export function BadgesPage({
   return (
     <main className="mx-auto flex max-w-3xl flex-col gap-6 px-4 py-12">
       <div className="flex flex-wrap items-end justify-between gap-4">
-        <div>
-          <h1 className="font-bold text-4xl tracking-tight">Badges</h1>
-          <p className="mt-1 text-night/60 dark:text-white/60">
-            Embed your GitToken in a README, a website or your home screen. They
-            update every day.
-          </p>
-        </div>
+        <h1 className="font-bold text-4xl tracking-tight">Badges</h1>
         {login !== null && (
           <div
             className={`flex max-w-full items-center gap-2 rounded-full p-1 ${glassClassName}`}
