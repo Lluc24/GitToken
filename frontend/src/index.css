@@ -8,15 +8,4 @@
     sans-serif;
   --font-mono: "SF Mono", ui-monospace, Menlo, monospace;
   --color-night: #05060f;
-  --animate-drift: drift 18s ease-in-out infinite;
-
-  @keyframes drift {
-    0%,
-    100% {
-      transform: translate(0, 0) scale(1);
-    }
-    50% {
-      transform: translate(6vw, 4vh) scale(1.15);
-    }
-  }
 }
