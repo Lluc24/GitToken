@@ -2,6 +2,7 @@ import type { GithubLogin } from "./login";
 import {
   activityCardPath,
   badgeCardPath,
+  commitsCardPath,
   profileCardPath,
   wideProfileCardPath,
 } from "./paths";
@@ -15,14 +16,11 @@ import {
   wideProfileWidget,
 } from "./widget";
 
-export type WidgetBadge = {
+export type Badge = {
   readonly id: string;
   readonly name: string;
-  readonly widget: Widget;
-};
-
-export type Badge = WidgetBadge & {
   readonly path: (login: GithubLogin, theme: Theme) => string;
+  readonly widget: Widget;
 };
 
 export const badges: readonly Badge[] = [
@@ -50,13 +48,10 @@ export const badges: readonly Badge[] = [
     path: activityCardPath,
     widget: activityWidget,
   },
-];
-
-// GitHub already draws this graph on every profile, so it is offered on the home screen only.
-export const widgetOnlyBadges: readonly WidgetBadge[] = [
   {
     id: "all-commits",
     name: "All commits",
+    path: commitsCardPath,
     widget: commitsWidget,
   },
 ];

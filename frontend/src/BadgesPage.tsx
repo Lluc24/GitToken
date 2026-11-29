@@ -1,11 +1,6 @@
 import { useEffect, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
-import {
-  type Badge,
-  badges,
-  type WidgetBadge,
-  widgetOnlyBadges,
-} from "./badges";
+import { type Badge, badges } from "./badges";
 import { ErrorNotice } from "./ErrorNotice";
 import { glassClassName, primaryActionClassName } from "./glass";
 import { LoginForm } from "./LoginForm";
@@ -126,17 +121,6 @@ function SnippetBox({ label, text }: { label: string; text: string }) {
   );
 }
 
-function BadgeHeading({ badge }: { badge: WidgetBadge }) {
-  return (
-    <h2
-      id={`badge-${badge.id}`}
-      className="px-1 font-semibold text-xl tracking-tight"
-    >
-      {badge.name}
-    </h2>
-  );
-}
-
 function ScriptableLink() {
   return (
     <a
@@ -169,7 +153,12 @@ function BadgeSection({ login, badge }: { login: GithubLogin; badge: Badge }) {
       aria-labelledby={`badge-${badge.id}`}
       className={`rounded-[32px] p-4 sm:p-5 ${glassClassName}`}
     >
-      <BadgeHeading badge={badge} />
+      <h2
+        id={`badge-${badge.id}`}
+        className="px-1 font-semibold text-xl tracking-tight"
+      >
+        {badge.name}
+      </h2>
       <div className="flex justify-center py-6">
         <img
           src={badge.path(login, theme)}
@@ -191,32 +180,6 @@ function BadgeSection({ login, badge }: { login: GithubLogin; badge: Badge }) {
         key={format}
         label={`${format} snippet`}
         text={snippet(format, login, badge, theme)}
-      />
-    </section>
-  );
-}
-
-function WidgetOnlySection({
-  login,
-  badge,
-}: {
-  login: GithubLogin;
-  badge: WidgetBadge;
-}) {
-  return (
-    <section
-      aria-labelledby={`badge-${badge.id}`}
-      className={`rounded-[32px] p-4 sm:p-5 ${glassClassName}`}
-    >
-      <div className="flex items-center gap-2">
-        <div className="min-w-0 flex-1">
-          <BadgeHeading badge={badge} />
-        </div>
-        <ScriptableLink />
-      </div>
-      <SnippetBox
-        label="Widget snippet"
-        text={badge.widget.script(widgetOrigin, login)}
       />
     </section>
   );
@@ -267,14 +230,9 @@ export function BadgesPage({
           onSubmitLogin={(typedLogin) => navigate(badgesPagePath(typedLogin))}
         />
       ) : (
-        <>
-          {badges.map((badge) => (
-            <BadgeSection key={badge.id} login={login} badge={badge} />
-          ))}
-          {widgetOnlyBadges.map((badge) => (
-            <WidgetOnlySection key={badge.id} login={login} badge={badge} />
-          ))}
-        </>
+        badges.map((badge) => (
+          <BadgeSection key={badge.id} login={login} badge={badge} />
+        ))
       )}
     </main>
   );

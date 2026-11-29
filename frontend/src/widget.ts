@@ -103,8 +103,6 @@ const flexibleSpacerMinimumPoints = 8;
 const largeLayoutSlackPoints = 4;
 // The largest avatar GitHub serves: 1.4x to 1.8x across the large photo, so it is the limit rather than a choice.
 const largeAvatarSizePixels = 460;
-// 16 weeks by 7 days is about the medium widget's shape, so the squares fill it with an even margin on every iPhone.
-const dayGridWeeks = 16;
 const dayGridGapPoints = 3;
 const dayGridMarginPoints = 8;
 // GitHub's widget rounds its day squares by about a quarter of their side.
@@ -233,17 +231,17 @@ const levelColors = [
 ];
 
 /* Pre: levels run one per day from a Sunday up to today.
-   Post: the last ${dayGridWeeks} weeks, one array of levels per week; the last ends today, so later days stay empty. */
-function recentWeekColumns(levels) {
+   Post: one array of levels per week; the last ends today, so later days stay empty. */
+function weekColumns(levels) {
   const weekCount = Math.ceil(levels.length / daysPerWeek);
-  return Array.from({ length: weekCount }, (_, week) => levels.slice(week * daysPerWeek, (week + 1) * daysPerWeek)).slice(-${dayGridWeeks});
+  return Array.from({ length: weekCount }, (_, week) => levels.slice(week * daysPerWeek, (week + 1) * daysPerWeek));
 }
 
-/* Post: the largest step that fits ${dayGridWeeks} square columns and 7 rows inside the margin. */
-function dayGridStepPoints() {
+/* Post: the largest step that fits weekCount square columns and 7 rows inside the margin. */
+function dayGridStepPoints(weekCount) {
   const size = widgetSize();
   const insetPoints = 2 * (${rimWidthPoints} + ${dayGridMarginPoints});
-  return Math.min((size.width - insetPoints + ${dayGridGapPoints}) / ${dayGridWeeks}, (size.height - insetPoints + ${dayGridGapPoints}) / daysPerWeek);
+  return Math.min((size.width - insetPoints + ${dayGridGapPoints}) / weekCount, (size.height - insetPoints + ${dayGridGapPoints}) / daysPerWeek);
 }
 
 /* One image for the whole grid keeps the widget to a few views; a stack per cell would be over a hundred. */
@@ -275,9 +273,9 @@ function drawDayGrid(levels) {
   const glowAlpha = Number(palette.palettes.light.heatmap_glow_opacity) / 2;
   content.backgroundGradient = gradient(palette.heatmap_glows.map(([, hex]) => new Color(hex, glowAlpha)), [0, 0.5, 1], new Point(1, 1));
   content.setPadding(0, 0, 0, 0);
-  const columns = recentWeekColumns(levels);
-  const stepPoints = dayGridStepPoints();
-  const size = new Size(${dayGridWeeks} * stepPoints - ${dayGridGapPoints}, daysPerWeek * stepPoints - ${dayGridGapPoints});
+  const columns = weekColumns(levels);
+  const stepPoints = dayGridStepPoints(columns.length);
+  const size = new Size(columns.length * stepPoints - ${dayGridGapPoints}, daysPerWeek * stepPoints - ${dayGridGapPoints});
   content.addSpacer();
   const row = content.addStack();
   row.addSpacer();
@@ -605,7 +603,7 @@ function dayGridWidget(
   };
 }
 
-/** The last weeks of heatmap.svg.jinja's grid: agent commits by day, shaded by tokens. */
+/** Styled like day_grid.svg.jinja: agent commits by day, shaded by tokens. */
 export const activityWidget = dayGridWidget("Agent activity", activityPath);
 
 /** The same grid, shaded by all commits GitHub counts as contributions. */

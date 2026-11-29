@@ -72,30 +72,10 @@ class DayActivity:
         return estimate_tokens(self.lines_added)
 
 
-HEATMAP_WEEKS = 53
+# 16 weeks by 7 days is about the iPhone medium widget's shape, and what GitHub's own widget shows.
+DAY_GRID_WEEKS = 16
 DAYS_PER_WEEK = 7
 _NO_ACTIVITY = DayActivity(0, 0)
-
-
-@dataclass(frozen=True)
-class HeatmapCell:
-    week: int
-    weekday: int
-    level: int
-
-
-@dataclass(frozen=True)
-class MonthLabel:
-    week: int
-    name: str
-
-
-@dataclass(frozen=True)
-class Heatmap:
-    cells: tuple[HeatmapCell, ...]
-    month_labels: tuple[MonthLabel, ...]
-    total_tokens: int
-    agent_commits: int
 
 
 class Rarity(StrEnum):
@@ -324,30 +304,19 @@ def _window_days(first_day: date, today: date) -> list[date]:
     return [first_day + timedelta(days=offset) for offset in range((today - first_day).days + 1)]
 
 
-def heatmap(profile: GithubProfile, today: date) -> Heatmap:
-    """Post: the 53 weeks up to today, Sunday first, one cell per day in date order, each shaded by its tokens."""
-    days = _window_days(window_first_day(today, HEATMAP_WEEKS), today)
-    activity_by_day = profile.activity_by_day
-    daily_activities = [activity_by_day.get(day, _NO_ACTIVITY) for day in days]
+def activity_levels(profile: GithubProfile, today: date) -> tuple[int, ...]:
+    """Post: one level per day of the DAY_GRID_WEEKS weeks up to today, Sunday first: 0 for no agent commits, else
+    1 to 4 by quartile of tokens on days with any."""
+    daily_activities = [
+        profile.activity_by_day.get(day, _NO_ACTIVITY)
+        for day in _window_days(window_first_day(today, DAY_GRID_WEEKS), today)
+    ]
     quartile_tokens = _quartiles(
         [activity.tokens for activity in daily_activities if activity.commits]
     )
-    return Heatmap(
-        cells=tuple(
-            HeatmapCell(
-                offset // DAYS_PER_WEEK,
-                offset % DAYS_PER_WEEK,
-                _shade_level(activity.tokens, quartile_tokens) if activity.commits else 0,
-            )
-            for offset, activity in enumerate(daily_activities)
-        ),
-        month_labels=tuple(
-            MonthLabel(offset // DAYS_PER_WEEK, day.strftime("%b"))
-            for offset, day in enumerate(days)
-            if offset % DAYS_PER_WEEK == 0 and day.day <= DAYS_PER_WEEK
-        ),
-        total_tokens=sum(activity.tokens for activity in daily_activities),
-        agent_commits=sum(activity.commits for activity in daily_activities),
+    return tuple(
+        _shade_level(activity.tokens, quartile_tokens) if activity.commits else 0
+        for activity in daily_activities
     )
 
 

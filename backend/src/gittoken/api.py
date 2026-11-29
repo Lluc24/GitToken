@@ -51,8 +51,8 @@ from gittoken.application import (
 from gittoken.badge import (
     Theme,
     render_badge,
+    render_day_grid,
     render_error_card,
-    render_heatmap,
     render_profile_card,
     render_scanning_card,
     render_wide_profile_card,
@@ -78,7 +78,7 @@ from gittoken.domain import (
     ProfileStoreError,
     Rarity,
     VerifiedGithubUsername,
-    heatmap,
+    activity_levels,
     login_key,
 )
 from gittoken.github import (
@@ -162,26 +162,10 @@ class SessionResponse(BaseModel):
     install_url: str
 
 
-class MonthLabelResponse(BaseModel):
-    week: int
-    name: str
-
-
-class ActivityResponse(BaseModel):
-    """Levels run one per day from the Sunday that starts the 53-week window up to today (UTC), so day i sits in
-    week column i // 7 and weekday row i % 7; 0 is no agent commits and 1 to 4 are the quartiles of tokens on
-    active days. A month label's week is the column of the first Sunday in that month."""
-
-    total_tokens: int
-    agent_commits: int
-    levels: list[Annotated[int, Field(ge=0, le=4)]]
-    month_labels: list[MonthLabelResponse]
-
-
-class CommitsResponse(BaseModel):
-    """Levels run one per day from the Sunday that starts the 53-week window up to today (UTC), so
-    day i sits in week column i // 7 and weekday row i % 7; 0 is no commits and 1 to 4 are the
-    quartiles of commits on active days."""
+class DayLevelsResponse(BaseModel):
+    """Levels run one per day from the Sunday that starts the day grid's window up to today (UTC), so
+    day i sits in week column i // 7 and weekday row i % 7; 0 is an inactive day and 1 to 4 are the
+    quartiles among active days."""
 
     levels: list[Annotated[int, Field(ge=0, le=4)]]
 
@@ -233,7 +217,7 @@ def _badge_error_response(login: str, message: str, theme: Theme) -> Response:
     return _svg_response(render_error_card(login, message, theme), _BADGE_ERROR_CACHE_CONTROL)
 
 
-async def _finish_lookup(lookup: asyncio.Task[GithubProfile]) -> None:
+async def _finish_lookup(lookup: asyncio.Task[object]) -> None:
     with suppress(ProfileNotFoundError, GithubRequestError, ProfileStoreError):
         await lookup
 
@@ -258,12 +242,12 @@ class _RunningLookups[Result]:
         return self._running_lookup_by_login_key[key]
 
 
-async def _badge_response(
+async def _badge_response[Result](
     login: VerifiedGithubUsername,
     theme: Theme,
-    lookup: asyncio.Task[GithubProfile],
+    lookup: asyncio.Task[Result],
     background_tasks: BackgroundTasks,
-    render_card: Callable[[GithubProfile], Awaitable[str]],
+    render_card: Callable[[Result], Awaitable[str]],
 ) -> Response:
     """Post: the card, an error card, or a scanning placeholder; always an SVG a README can show.
     A lookup still running after the badge wait is finished once the response is sent."""
@@ -487,10 +471,27 @@ def _add_commits_route(app: FastAPI, commit_lookups: _RunningLookups[tuple[int, 
     async def get_user_commits(
         login: Annotated[VerifiedGithubUsername, Path(pattern=GITHUB_LOGIN_PATTERN)],
         response: Response,
-    ) -> CommitsResponse:
+    ) -> DayLevelsResponse:
         levels = await _lookup_or_http_error(asyncio.shield(commit_lookups.start_or_join(login)))
         response.headers["Cache-Control"] = _DAILY_CACHE_CONTROL
-        return CommitsResponse(levels=list(levels))
+        return DayLevelsResponse(levels=list(levels))
+
+    @app.get("/v1/badges/{login}/commits.svg")
+    async def get_commits_card(
+        login: Annotated[VerifiedGithubUsername, Path(pattern=GITHUB_LOGIN_PATTERN)],
+        background_tasks: BackgroundTasks,
+        theme: Theme = Theme.DARK,
+    ) -> Response:
+        async def render_card(levels: tuple[int, ...]) -> str:
+            return render_day_grid(f"{login}: commits by day", levels, theme)
+
+        return await _badge_response(
+            login,
+            theme,
+            commit_lookups.start_or_join(login),
+            background_tasks,
+            render_card,
+        )
 
 
 def _add_profile_search_route(app: FastAPI, slack_client: SlackActivityClient) -> None:
@@ -575,19 +576,10 @@ def create_app() -> FastAPI:
     async def get_user_activity(
         login: Annotated[VerifiedGithubUsername, Path(pattern=GITHUB_LOGIN_PATTERN)],
         response: Response,
-    ) -> ActivityResponse:
+    ) -> DayLevelsResponse:
         profile = await _lookup_or_http_error(asyncio.shield(profile_lookups.start_or_join(login)))
-        activity_heatmap = heatmap(profile, today_utc())
         response.headers["Cache-Control"] = _DAILY_CACHE_CONTROL
-        return ActivityResponse(
-            total_tokens=activity_heatmap.total_tokens,
-            agent_commits=activity_heatmap.agent_commits,
-            levels=[cell.level for cell in activity_heatmap.cells],
-            month_labels=[
-                MonthLabelResponse(week=label.week, name=label.name)
-                for label in activity_heatmap.month_labels
-            ],
-        )
+        return DayLevelsResponse(levels=list(activity_levels(profile, today_utc())))
 
     _add_commits_route(app, _RunningLookups(partial(lookup_commit_levels, github_client)))
     _add_profile_search_route(app, slack_client)
@@ -646,13 +638,17 @@ def create_app() -> FastAPI:
         )
 
     @app.get("/v1/badges/{login}/activity.svg")
-    async def get_activity_heatmap(
+    async def get_activity_card(
         login: Annotated[VerifiedGithubUsername, Path(pattern=GITHUB_LOGIN_PATTERN)],
         background_tasks: BackgroundTasks,
         theme: Theme = Theme.DARK,
     ) -> Response:
         async def render_card(profile: GithubProfile) -> str:
-            return render_heatmap(profile, theme, today_utc())
+            return render_day_grid(
+                f"{login}: agent commits by day, shaded by tokens",
+                activity_levels(profile, today_utc()),
+                theme,
+            )
 
         return await _badge_response(
             login,
