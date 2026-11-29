@@ -101,7 +101,7 @@ function ProfilePage({
       <LoginForm
         key={routeLogin}
         initialLogin={routeLogin ?? ""}
-        submitLabel="Estimate"
+        submitLabel="Show card"
         onSubmitLogin={(typedLogin) => navigate(profilePath(typedLogin))}
       />
       {routeLogin !== undefined &&
@@ -259,12 +259,6 @@ export function App() {
             }
           />
         </Routes>
-        <footer className="mx-auto mt-12 max-w-3xl px-6 py-8 text-center text-night/60 dark:text-white/60 text-sm">
-          <p>
-            Thank you to the open-source tools and coding agents behind every
-            commit.
-          </p>
-        </footer>
       </div>
     </BrowserRouter>
   );
