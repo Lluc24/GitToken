@@ -1,7 +1,7 @@
 import json
 from base64 import b64encode
+from collections.abc import Sequence
 from dataclasses import dataclass
-from datetime import date
 from enum import StrEnum
 from importlib.resources import files
 from io import BytesIO
@@ -11,16 +11,13 @@ from PIL import Image
 
 from gittoken.domain import (
     DAYS_PER_WEEK,
-    HEATMAP_WEEKS,
     NAME_BY_AGENT,
     Avatar,
     GithubProfile,
-    heatmap,
 )
 
 _MAX_ROWS = 2
 _PROFILE_NAME_MAX_LENGTH = 20
-_HEATMAP_NAME_MAX_LENGTH = 24
 _NOTICE_NAME_MAX_LENGTH = 20
 _AVATAR_JPEG_QUALITY = 82
 
@@ -67,7 +64,7 @@ _badge_template = _environment.get_template("badge.svg.jinja")
 _profile_template = _environment.get_template("profile.svg.jinja")
 _wide_profile_template = _environment.get_template("wide_profile.svg.jinja")
 _notice_template = _environment.get_template("notice.svg.jinja")
-_heatmap_template = _environment.get_template("heatmap.svg.jinja")
+_day_grid_template = _environment.get_template("day_grid.svg.jinja")
 
 
 def _row(mark: str, name: str, tokens: int, total_tokens: int) -> _Row:
@@ -99,19 +96,17 @@ def render_badge(profile: GithubProfile, theme: Theme) -> str:
     )
 
 
-def render_heatmap(profile: GithubProfile, theme: Theme, today: date) -> str:
-    activity_heatmap = heatmap(profile, today)
-    commits_text = f"{activity_heatmap.agent_commits:,} agent commits"
-    return _heatmap_template.render(
-        name=_shortened_login(profile.login, _HEATMAP_NAME_MAX_LENGTH),
-        description=f"{profile.login}: {activity_heatmap.total_tokens:,} estimated tokens in {commits_text} over the last year",
-        caption=f"tokens across {commits_text} in the last year",
+def render_day_grid(description: str, levels: Sequence[int], theme: Theme) -> str:
+    """Pre: levels run one per day from a Sunday up to today.
+    Post: one cell per day, a column per week; the days after today stay empty."""
+    return _day_grid_template.render(
+        description=description,
         theme=theme,
-        weeks=HEATMAP_WEEKS,
         days_per_week=DAYS_PER_WEEK,
-        cells=activity_heatmap.cells,
-        month_labels=activity_heatmap.month_labels,
-        total_tokens=activity_heatmap.total_tokens,
+        weeks=[
+            levels[first_day : first_day + DAYS_PER_WEEK]
+            for first_day in range(0, len(levels), DAYS_PER_WEEK)
+        ],
     )
 
 

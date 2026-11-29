@@ -1,0 +1,34 @@
+{% from "palette.jinja" import palettes, brand_rim_colors, heatmap_glows as glows %}
+{% from "card.jinja" import rim_gradient, card_fill, card_border %}
+{% set palette = palettes[theme] %}
+{% set cell_size = 16 %}
+{% set cell_step = 20 %}
+{% set padding = 14 %}
+{% set width = 2 * padding + weeks|length * cell_step - (cell_step - cell_size) %}
+{% set height = 2 * padding + days_per_week * cell_step - (cell_step - cell_size) %}
+<svg xmlns="http://www.w3.org/2000/svg" width="{{ width }}" height="{{ height }}" viewBox="0 0 {{ width }} {{ height }}" role="img" aria-label="{{ description }}">
+  <title>{{ description }}</title>
+  <defs>
+{{ rim_gradient(brand_rim_colors) }}
+{% for glow, color, center_x, center_y, radius in glows %}
+    <radialGradient id="{{ glow }}" cx="{{ center_x }}" cy="{{ center_y }}" r="{{ radius }}">
+      <stop offset="0" stop-color="{{ color }}" stop-opacity="{{ palette.heatmap_glow_opacity }}"/>
+      <stop offset="1" stop-color="{{ color }}" stop-opacity="0"/>
+    </radialGradient>
+{% endfor %}
+  </defs>
+{{ card_fill(width, height, palette.background) }}
+{% for glow in glows %}
+{{ card_fill(width, height, "url(#" ~ glow[0] ~ ")") }}
+{% endfor %}
+{{ card_border(width, height) }}
+  <g stroke="{{ palette.ink }}" stroke-opacity="0.06">
+{% for week_levels in weeks %}
+{% set week = loop.index0 %}
+{% for level in week_levels %}
+{% set color, opacity = palette.heatmap_levels[level] %}
+    <rect x="{{ padding + week * cell_step }}" y="{{ padding + loop.index0 * cell_step }}" width="{{ cell_size }}" height="{{ cell_size }}" rx="5" fill="{{ color }}" fill-opacity="{{ opacity }}"/>
+{% endfor %}
+{% endfor %}
+  </g>
+</svg>

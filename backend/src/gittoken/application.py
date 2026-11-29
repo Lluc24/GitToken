@@ -19,7 +19,7 @@ from gittoken.db import (
     save_profile,
 )
 from gittoken.domain import (
-    HEATMAP_WEEKS,
+    DAY_GRID_WEEKS,
     AccountDisconnected,
     Avatar,
     ConsentWithdrawal,
@@ -127,10 +127,10 @@ async def lookup_profile(
 async def lookup_commit_levels(
     github_client: GithubApiClient, login: VerifiedGithubUsername
 ) -> tuple[int, ...]:
-    """Post: one level per UTC day of the 53 weeks up to today, Sunday first, shaded by all the
+    """Post: one level per UTC day of the DAY_GRID_WEEKS weeks up to today, Sunday first, shaded by all the
     account's commits GitHub counts as contributions."""
     now = datetime.now(UTC)
-    first_day = window_first_day(now.date(), HEATMAP_WEEKS)
+    first_day = window_first_day(now.date(), DAY_GRID_WEEKS)
     with (
         sentry_sdk.new_scope(),
         sentry_sdk.start_transaction(op="commits.lookup", name="lookup_commit_levels"),

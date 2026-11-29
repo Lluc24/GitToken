@@ -53,6 +53,10 @@ export function activityCardPath(login: GithubLogin, theme: Theme): string {
   return `/v1/badges/${login}/activity.svg?theme=${theme}`;
 }
 
+export function commitsCardPath(login: GithubLogin, theme: Theme): string {
+  return `/v1/badges/${login}/commits.svg?theme=${theme}`;
+}
+
 // The uuid4().hex[:8] key the GitHub App setup redirect in backend/src/gittoken/api.py adds, so the CDN's
 // copy from before the install is skipped.
 const connectedKey = z
