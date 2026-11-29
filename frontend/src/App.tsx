@@ -120,17 +120,17 @@ export function App() {
     <BrowserRouter>
       <div className="relative min-h-screen overflow-clip">
         <div aria-hidden="true" className="fixed inset-0 -z-10">
-          <div className="absolute animate-drift rounded-full opacity-55 blur-[90px] motion-reduce:animate-none top-[-10%] left-[-10%] size-[55vmax] bg-cyan-300 dark:bg-cyan-500" />
-          <div className="absolute animate-drift rounded-full opacity-55 blur-[90px] motion-reduce:animate-none top-[20%] right-[-15%] size-[50vmax] bg-violet-300 dark:bg-violet-600 [animation-delay:-6s]" />
-          <div className="absolute animate-drift rounded-full opacity-55 blur-[90px] motion-reduce:animate-none bottom-[-20%] left-[20%] size-[45vmax] bg-pink-300 dark:bg-fuchsia-500 [animation-delay:-12s]" />
+          <div className="absolute rounded-full opacity-55 blur-[90px] top-[-10%] left-[-10%] size-[55vmax] bg-cyan-300 dark:bg-cyan-500" />
+          <div className="absolute rounded-full opacity-55 blur-[90px] top-[20%] right-[-15%] size-[50vmax] bg-violet-300 dark:bg-violet-600" />
+          <div className="absolute rounded-full opacity-55 blur-[90px] bottom-[-20%] left-[20%] size-[45vmax] bg-pink-300 dark:bg-fuchsia-500" />
         </div>
         <header
-          className={`sticky top-4 z-10 mx-auto mt-4 flex w-[calc(100%-2rem)] max-w-3xl flex-wrap items-center justify-between gap-x-1 py-2 pr-2 pl-4 ${isMenuOpen ? "rounded-[28px] sm:rounded-full" : "rounded-full"}`}
+          className={`sticky top-4 z-10 mx-auto mt-4 flex w-[calc(100%-2rem)] max-w-[calc(var(--container-3xl)-2rem)] flex-wrap items-center justify-between gap-x-1 py-2 pr-2 pl-4 ${isMenuOpen ? "rounded-[28px] sm:rounded-full" : "rounded-full"}`}
         >
           {/* On its own layer: a backdrop filter on the header itself would stop the account menu from blurring the page. */}
           <div
             aria-hidden="true"
-            className={`absolute inset-0 -z-10 rounded-[inherit] ${glassClassName}`}
+            className={`absolute inset-0 -z-10 rounded-[inherit] backdrop-blur-xl ${glassClassName}`}
           />
           <Link
             to={lastLogin === null ? homePath : profilePath(lastLogin)}

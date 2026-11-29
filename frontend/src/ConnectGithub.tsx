@@ -76,7 +76,7 @@ function ConnectedMenu({ session }: { session: Session }) {
       {isOpen && (
         <ul
           id="connected-menu"
-          className={`absolute top-full right-0 z-10 mt-3 w-max min-w-full rounded-2xl p-1 text-sm ${glassClassName}`}
+          className={`absolute top-full right-0 z-10 mt-3 w-max min-w-full rounded-2xl p-1 text-sm backdrop-blur-xl ${glassClassName}`}
         >
           {!isOnOwnProfile && (
             <li>
