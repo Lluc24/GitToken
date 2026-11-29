@@ -101,7 +101,7 @@ function ProfilePage({
       <LoginForm
         key={routeLogin}
         initialLogin={routeLogin ?? ""}
-        submitLabel="Show card"
+        submitLabel="Scan"
         onSubmitLogin={(typedLogin) => navigate(profilePath(typedLogin))}
       />
       {routeLogin !== undefined &&

@@ -35,7 +35,7 @@ export function Leaderboard() {
         </p>
       ) : result.data.length === 0 ? (
         <p className="mt-4 text-night/60 dark:text-white/60">
-          No recent profiles yet. Look up a profile to get started.
+          No recent profiles yet. Scan a profile to get started.
         </p>
       ) : (
         <ol className="mt-4 space-y-1.5">
