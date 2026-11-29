@@ -1,14 +1,14 @@
 import { useEffect, useRef, useState } from "react";
 import { Link, useLocation } from "react-router-dom";
 import { type Session, useSession, useSignOut } from "./api";
-import { pressableClassName } from "./glass";
+import { glassClassName, pressableClassName } from "./glass";
 import { profilePath, signInPath } from "./paths";
 
 const buttonClassName =
   "flex items-center gap-1.5 rounded-full px-3.5 py-2 font-semibold text-sm";
 const enabledClassName = `${buttonClassName} bg-night text-white dark:bg-white dark:text-night ${pressableClassName}`;
 const menuItemClassName =
-  "block w-full rounded-xl px-3 py-2 text-left hover:bg-night/10 dark:hover:bg-white/10";
+  "block w-full rounded-xl px-3 py-2 text-left hover:bg-white/60 dark:hover:bg-white/15";
 
 function GithubMark() {
   return (
@@ -76,7 +76,7 @@ function ConnectedMenu({ session }: { session: Session }) {
       {isOpen && (
         <ul
           id="connected-menu"
-          className="absolute top-full right-0 z-10 mt-3 w-max min-w-full rounded-2xl border border-white/90 bg-white/90 p-1 text-sm shadow-[0_24px_60px_-28px_rgb(15_23_42/0.25)] dark:border-white/20 dark:bg-night/90"
+          className={`absolute top-full right-0 z-10 mt-3 w-max min-w-full rounded-2xl p-1 text-sm ${glassClassName}`}
         >
           {!isOnOwnProfile && (
             <li>
