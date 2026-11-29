@@ -112,6 +112,9 @@ function ProfilePage({
   );
 }
 
+const blobClassName =
+  "absolute inset-0 opacity-55 from-[calc(var(--blob-radius)-180px)] via-[length:var(--blob-radius)] to-transparent to-[calc(var(--blob-radius)+180px)]";
+
 export function App() {
   const [isMenuOpen, setIsMenuOpen] = useState(false);
   const [lastLogin, setLastLogin] = useState<GithubLogin | null>(null);
@@ -120,9 +123,15 @@ export function App() {
     <BrowserRouter>
       <div className="relative min-h-screen overflow-clip">
         <div aria-hidden="true" className="fixed inset-0 -z-10">
-          <div className="absolute rounded-full opacity-55 blur-[90px] top-[-10%] left-[-10%] size-[55vmax] bg-cyan-300 dark:bg-cyan-500" />
-          <div className="absolute rounded-full opacity-55 blur-[90px] top-[20%] right-[-15%] size-[50vmax] bg-violet-300 dark:bg-violet-600" />
-          <div className="absolute rounded-full opacity-55 blur-[90px] bottom-[-20%] left-[20%] size-[45vmax] bg-pink-300 dark:bg-fuchsia-500" />
+          <div
+            className={`${blobClassName} [--blob-radius:27.5vmax] bg-radial-[circle_at_calc(var(--blob-radius)-10%)_calc(var(--blob-radius)-10%)] from-cyan-300 via-cyan-300/50 dark:from-cyan-500 dark:via-cyan-500/50`}
+          />
+          <div
+            className={`${blobClassName} [--blob-radius:25vmax] bg-radial-[circle_at_calc(115%-var(--blob-radius))_calc(20%+var(--blob-radius))] from-violet-300 via-violet-300/50 dark:from-violet-600 dark:via-violet-600/50`}
+          />
+          <div
+            className={`${blobClassName} [--blob-radius:22.5vmax] bg-radial-[circle_at_calc(20%+var(--blob-radius))_calc(120%-var(--blob-radius))] from-pink-300 via-pink-300/50 dark:from-fuchsia-500 dark:via-fuchsia-500/50`}
+          />
         </div>
         <header
           className={`sticky top-4 z-10 mx-auto mt-4 flex w-[calc(100%-2rem)] max-w-[calc(var(--container-3xl)-2rem)] flex-wrap items-center justify-between gap-x-1 py-2 pr-2 pl-4 ${isMenuOpen ? "rounded-[28px] sm:rounded-full" : "rounded-full"}`}
