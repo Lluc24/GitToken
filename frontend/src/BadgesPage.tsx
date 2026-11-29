@@ -98,7 +98,9 @@ function SnippetBox({ label, text }: { label: string; text: string }) {
   return (
     <>
       <div className="mt-2 flex items-start gap-2 rounded-2xl bg-night/5 dark:bg-black/40 py-2 pr-2 pl-4 shadow-[inset_0_1px_0_rgb(255_255_255/0.08)]">
-        <pre className="min-w-0 flex-1 truncate py-1.5 font-mono text-[13px] text-night/85 dark:text-white/85">
+        <pre
+          className={`min-w-0 flex-1 py-1.5 font-mono text-[13px] text-night/85 dark:text-white/85 ${copyResult === "failed" ? "max-h-64 overflow-auto" : "truncate"}`}
+        >
           <code>{text}</code>
         </pre>
         <button
