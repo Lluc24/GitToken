@@ -125,10 +125,20 @@ async def lookup_commit_levels(
     account's commits GitHub counts as contributions."""
     now = datetime.now(UTC)
     first_day = window_first_day(now.date(), HEATMAP_WEEKS)
-    with _logged_failure("commits_upstream_error", "Commit lookup failed", (GithubRequestError,)):
+    with (
+        sentry_sdk.new_scope(),
+        sentry_sdk.start_transaction(op="commits.lookup", name="lookup_commit_levels"),
+        _logged_failure(
+            "commits_upstream_error", "Commit lookup failed", (GithubRequestError,)
+        ) as elapsed_seconds,
+        sentry_sdk.start_span(name="github.contributions"),
+    ):
         commits_by_day = await fetch_commits_by_day(
             github_client, login, datetime.combine(first_day, time(), UTC), now
         )
+    logger.bind(event="commits_lookup", duration_seconds=elapsed_seconds()).info(
+        "Commit lookup completed"
+    )
     return commit_levels(commits_by_day, first_day, now.date())
 
 
