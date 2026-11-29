@@ -1,9 +1,7 @@
-import { type FormEvent, useEffect, useId, useRef, useState } from "react";
-import { useLocation } from "react-router-dom";
+import { type FormEvent, useId, useState } from "react";
 import { sendProfileSearchBeacon } from "./api";
 import { glassClassName, raisedPrimaryActionClassName } from "./glass";
 import { type GithubLogin, parseGithubLogin } from "./login";
-import { searchFocusHash } from "./paths";
 
 type LoginFormProps = {
   initialLogin: string;
@@ -19,15 +17,6 @@ export function LoginForm({
   const [typedLogin, setTypedLogin] = useState(initialLogin);
   const [isInvalid, setIsInvalid] = useState(false);
   const errorId = useId();
-  const inputRef = useRef<HTMLInputElement>(null);
-  const location = useLocation();
-  const isSearchFocusRequested = location.hash === searchFocusHash;
-
-  useEffect(() => {
-    if (location.hash === searchFocusHash) {
-      inputRef.current?.focus();
-    }
-  }, [location]);
 
   function submitLogin(event: FormEvent) {
     event.preventDefault();
@@ -48,7 +37,6 @@ export function LoginForm({
         <label className="flex min-w-0 flex-1 flex-col">
           <span className="sr-only">GitHub username</span>
           <input
-            ref={inputRef}
             value={typedLogin}
             onChange={(event) => {
               setTypedLogin(event.target.value);
@@ -56,9 +44,7 @@ export function LoginForm({
             }}
             aria-invalid={isInvalid}
             aria-describedby={isInvalid ? errorId : undefined}
-            placeholder={
-              isSearchFocusRequested ? "Your GitHub username" : "GitHub user"
-            }
+            placeholder="GitHub user"
             autoCapitalize="none"
             autoCorrect="off"
             spellCheck={false}

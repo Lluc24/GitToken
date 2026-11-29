@@ -186,6 +186,12 @@ class PersonalInstallation:
     login: VerifiedGithubUsername
 
 
+@dataclass(frozen=True)
+class GithubUser:
+    github_id: GithubUserId
+    login: VerifiedGithubUsername
+
+
 # A one-time code GitHub hands the browser when a user authorizes the app during installation.
 GithubAuthorizationCode = NewType("GithubAuthorizationCode", str)
 

@@ -12,7 +12,7 @@ jobs:
   production:
     runs-on: ubuntu-latest
     env:
-      SITE_URL: https://gittoken.vercel.app
+      SITE_URL: https://gittoken.lluc.sh
       LOGIN: ${{ github.repository_owner }}
       # A fresh query string per run, so the CDN passes the lookup to the app instead of answering from its copy.
       RUN_KEY: ${{ github.run_id }}-${{ github.run_attempt }}

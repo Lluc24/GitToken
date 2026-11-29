@@ -1,7 +1,13 @@
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { z } from "zod";
 import { type GithubLogin, githubLogin } from "./login";
-import { type ConnectedKey, userPath, withConnectedKey } from "./paths";
+import {
+  type ConnectedKey,
+  sessionPath,
+  signOutPath,
+  userPath,
+  withConnectedKey,
+} from "./paths";
 
 const rarity = z.enum(["common", "rare", "epic", "legendary", "champion"]);
 
@@ -31,7 +37,6 @@ const profileTokensResponse = z.object({
   total_tokens: z.number(),
   rarity,
   includes_private_repositories: z.boolean(),
-  install_url: z.url({ protocol: /^https$/, hostname: /^github\.com$/ }),
 });
 
 export type ProfileTokens = {
@@ -39,7 +44,6 @@ export type ProfileTokens = {
   totalTokens: number;
   rarity: Rarity;
   includesPrivateRepositories: boolean;
-  installUrl: string;
 };
 
 async function fetchProfileTokens(
@@ -63,7 +67,6 @@ async function fetchProfileTokens(
     totalTokens: body.total_tokens,
     rarity: body.rarity,
     includesPrivateRepositories: body.includes_private_repositories,
-    installUrl: body.install_url,
   };
 }
 
@@ -75,6 +78,64 @@ export function useProfileTokens(
     queryKey: ["profile-tokens", login, connectedKey],
     queryFn: () => fetchProfileTokens(login, connectedKey),
     retry: false,
+  });
+}
+
+const sessionResponse = z
+  .object({
+    login: githubLogin,
+    is_app_installed: z.boolean(),
+    install_url: z.url({ protocol: /^https$/, hostname: /^github\.com$/ }),
+  })
+  .nullable();
+
+export type Session = {
+  login: GithubLogin;
+  isAppInstalled: boolean;
+  installUrl: string;
+};
+
+async function fetchSession(): Promise<Session | null> {
+  const response = await fetch(sessionPath);
+  if (!response.ok) {
+    throw new Error(`The GitToken API answered ${response.status}`);
+  }
+  const body = await parseBody(response, sessionResponse, "The GitToken API");
+  return body === null
+    ? null
+    : {
+        login: body.login,
+        isAppInstalled: body.is_app_installed,
+        installUrl: body.install_url,
+      };
+}
+
+const sessionQueryKey = ["session"] as const;
+// Each session read costs the backend a GitHub call.
+const sessionStaleTimeMilliseconds = 5 * 60 * 1000;
+
+export function useSession() {
+  return useQuery({
+    queryKey: sessionQueryKey,
+    queryFn: fetchSession,
+    retry: false,
+    staleTime: sessionStaleTimeMilliseconds,
+    refetchOnWindowFocus: false,
+  });
+}
+
+async function signOut(): Promise<void> {
+  const response = await fetch(signOutPath, { method: "POST" });
+  if (!response.ok) {
+    throw new Error(`The GitToken API answered ${response.status}`);
+  }
+}
+
+export function useSignOut() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: signOut,
+    onSuccess: () => queryClient.setQueryData(sessionQueryKey, null),
   });
 }
 

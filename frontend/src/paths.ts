@@ -5,8 +5,6 @@ import type { Theme } from "./theme";
 export const homePath = "/";
 export const badgesIndexPath = "/badges";
 export const leaderboardPath = "/leaderboard";
-export const searchFocusHash = "#search";
-export const searchFocusPath = `${homePath}${searchFocusHash}`;
 
 export function profilePath(login: GithubLogin): string {
   return `/${login}`;
@@ -17,6 +15,9 @@ export function badgesPagePath(login: GithubLogin): string {
 }
 
 export const agentsPath = "/v1/agents";
+export const sessionPath = "/v1/session";
+export const signInPath = `${sessionPath}/sign-in`;
+export const signOutPath = `${sessionPath}/sign-out`;
 
 export function userPath(login: GithubLogin): string {
   return `/v1/users/${login}`;
