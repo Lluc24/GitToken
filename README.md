@@ -32,16 +32,20 @@ The same data is drawn as SVG cards from Jinja templates, for the site and for R
 
 | Route | What |
 | --- | --- |
-| `GET /v1/users/{login}` | Total and per-agent tokens, rarity, and the link that installs the GitHub App on that account |
+| `GET /v1/users/{login}` | Total and per-agent tokens and rarity |
 | `GET /v1/users/{login}/activity` | One shade level per day of the last 16 weeks, for the activity widget |
+| `GET /v1/users/{login}/commits` | The same for all commits, for the commits widget |
 | `GET /v1/badges/{login}/profile.svg` | Profile card with the GitHub avatar inlined |
 | `GET /v1/badges/{login}/wide-profile.svg` | The same card with the photo on the left |
 | `GET /v1/badges/{login}.svg` | Card without the photo |
 | `GET /v1/badges/{login}/activity.svg` | The last 16 weeks of agent commits by day, shaded by tokens |
 | `GET /v1/badges/{login}/commits.svg` | The last 16 weeks of all commits by day |
 | `GET /v1/leaderboard` | Profiles scanned in the last day |
+| `GET /v1/session/sign-in` | Sends the browser to GitHub to sign in |
+| `GET /v1/session` | The signed-in user, whether the GitHub App is installed on their account, and the link that installs it |
+| `POST /v1/session/sign-out` | Clears the session cookie |
 | `POST /v1/events/profile-search` | Sent by the site on each search; posts the login to Slack |
-| `GET /v1/github-app/setup` | Where GitHub sends the browser after an install or a repository change; when the account's own user authorized the app, drops its cached profile so it is rescanned |
+| `GET /v1/github-app/setup` | Where GitHub sends the browser after an install or a repository change; when the account's own user authorized the app, drops its cached profile so it is rescanned; after a sign-in, sets a signed 30-day session cookie |
 | `POST /v1/github-app/webhook` | GitHub's signed events; forgets private repos whose access was taken back |
 | `GET /v1/agents`, `GET /v1/rarities` | The known agents and the rarity thresholds |
 
@@ -59,7 +63,7 @@ make fix       # auto-format and auto-fix
 
 Needs uv, pnpm and make.
 
-Deployed on Vercel as one project: the FastAPI app also serves the built page. `vercel deploy --prod` from the repo root; the Vercel settings are under `[tool.vercel]` in `pyproject.toml`.
+Deployed on Vercel as one project: the FastAPI app also serves the built page. Each push to main deploys to production, and no other branch deploys (`vercel.json`); the Vercel settings are under `[tool.vercel]` in `pyproject.toml`.
 
 ## Layout
 
@@ -68,7 +72,9 @@ Deployed on Vercel as one project: the FastAPI app also serves the built page. `
 | `backend/src/gittoken/domain.py` | Agents, agent emails, the lines → tokens formula |
 | `backend/src/gittoken/github.py` | GitHub scans, the GitHub App and its webhooks |
 | `backend/src/gittoken/db.py` | Supabase profile cache |
-| `backend/src/gittoken/application.py` | Use cases: lookup, GitHub App setup, consent withdrawal |
+| `backend/src/gittoken/application.py` | Use cases: lookup, sign-in, GitHub App setup, consent withdrawal |
+| `backend/src/gittoken/session.py` | The signed session token |
+| `backend/src/gittoken/slack.py` | The Slack activity webhook |
 | `backend/src/gittoken/api.py` | FastAPI app and the `/v1` routes |
 | `backend/src/gittoken/badge.py`, `templates/` | SVG cards: Jinja templates, palette, agent logos |
 | `frontend/` | React site: search, profile card, badges, leaderboard |
