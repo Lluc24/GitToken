@@ -3,6 +3,8 @@ import { z } from "zod";
 import { type GithubLogin, githubLogin } from "./login";
 import {
   type ConnectedKey,
+  leaderboardApiPath,
+  profileSearchEventPath,
   sessionPath,
   signOutPath,
   userPath,
@@ -151,9 +153,10 @@ export type LeaderboardEntry = {
 };
 
 async function fetchLeaderboard(): Promise<LeaderboardEntry[]> {
-  const response = await fetch("/v1/leaderboard");
-  if (!response.ok)
+  const response = await fetch(leaderboardApiPath);
+  if (!response.ok) {
     throw new Error("The leaderboard is unavailable right now.");
+  }
   const body = await parseBody(
     response,
     leaderboardResponse,
@@ -177,7 +180,7 @@ export function useLeaderboard() {
 /** Post: the search is queued for the backend; navigation never waits on it and a lost beacon is ignored. */
 export function sendProfileSearchBeacon(login: GithubLogin): void {
   navigator.sendBeacon(
-    "/v1/events/profile-search",
+    profileSearchEventPath,
     new Blob([JSON.stringify({ login })], { type: "application/json" }),
   );
 }

@@ -18,6 +18,8 @@ export const agentsPath = "/v1/agents";
 export const sessionPath = "/v1/session";
 export const signInPath = `${sessionPath}/sign-in`;
 export const signOutPath = `${sessionPath}/sign-out`;
+export const leaderboardApiPath = "/v1/leaderboard";
+export const profileSearchEventPath = "/v1/events/profile-search";
 
 export function userPath(login: GithubLogin): string {
   return `/v1/users/${login}`;
