@@ -35,7 +35,7 @@ jobs:
         with:
           enable-cache: true
       - run: uv sync --all-packages --locked
-      - run: make check-backend
+      - run: make check-no-tests check-backend
 
   frontend:
     runs-on: ubuntu-latest
