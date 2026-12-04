@@ -21,13 +21,27 @@
     "rules": {
       "preset": "recommended",
       "style": {
-        "noNonNullAssertion": "error"
+        "noNonNullAssertion": "error",
+        "noRestrictedGlobals": {
+          "level": "error",
+          "options": {
+            "deniedGlobals": {
+              "fetch": "Only api.ts calls the backend: use its TanStack Query hooks."
+            }
+          }
+        }
       },
       "suspicious": {
         "noExplicitAny": "error"
       }
     }
   },
+  "overrides": [
+    {
+      "includes": ["src/api.ts"],
+      "linter": { "rules": { "style": { "noRestrictedGlobals": "off" } } }
+    }
+  ],
   "assist": {
     "enabled": true,
     "actions": {
