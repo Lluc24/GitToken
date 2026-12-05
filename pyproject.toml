@@ -2,7 +2,13 @@
 members = ["backend"]
 
 [dependency-groups]
-dev = ["ruff>=0.17.6", "mypy>=2.4.1", "import-linter>=2.17"]
+dev = [
+  "ruff>=0.17.6",
+  "mypy>=2.4.1",
+  "import-linter>=2.17",
+  "actionlint-py>=1.7.12.25",
+  "shellcheck-py>=0.11.0.1",
+]
 
 [tool.ruff]
 target-version = "py313"

@@ -1,11 +1,11 @@
-.PHONY: setup check check-no-tests check-agent-files check-backend check-frontend fix dev-web repo-bootstrap
+.PHONY: setup check check-no-tests check-agent-files check-workflows check-backend check-frontend fix dev-web repo-bootstrap
 
 setup:
 	uv sync --all-packages
 	cd frontend && pnpm install
 	git config core.hooksPath .githooks
 
-check: check-no-tests check-agent-files check-backend check-frontend
+check: check-no-tests check-agent-files check-workflows check-backend check-frontend
 
 check-no-tests:
 	! git ls-files | grep -E '(\.(test|spec)\.[cm]?[jt]sx?$$|(^|/)(__tests__|tests?|e2e)/|(^|/)(test_[^/]*|[^/]*_test|conftest)\.py$$)'
@@ -14,6 +14,9 @@ check-no-tests:
 
 check-agent-files:
 	git ls-files -z '*AGENTS.md' '*CLAUDE.md' | xargs -0 awk 'FNR == 11 { print FILENAME " has more than 10 lines"; failed = 1 } END { exit failed }'
+
+check-workflows:
+	uv run actionlint
 
 check-backend:
 	uv run ruff format --check
