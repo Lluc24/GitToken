@@ -22,6 +22,7 @@
       "preset": "recommended",
       "style": {
         "noNonNullAssertion": "error",
+        "noParameterAssign": "error",
         "noRestrictedGlobals": {
           "level": "error",
           "options": {
@@ -32,6 +33,7 @@
         }
       },
       "suspicious": {
+        "noConsole": "error",
         "noExplicitAny": "error"
       }
     }
