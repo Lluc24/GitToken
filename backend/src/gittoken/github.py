@@ -213,8 +213,8 @@ class _Repositories(BaseModel):
 
 
 class _User(BaseModel):
-    database_id: int = Field(alias="databaseId")
-    login: str = Field(pattern=GITHUB_LOGIN_PATTERN)
+    database_id: GithubUserId = Field(alias="databaseId")
+    login: VerifiedGithubUsername = Field(pattern=GITHUB_LOGIN_PATTERN)
     repositories: _Repositories
 
 
@@ -423,9 +423,7 @@ async def _fetch_public_repositories(
             _is_pushed_before_commits_start(repository.pushed_at) for repository in page.nodes
         ):
             return _PublicRepositories(
-                GithubUserId(data.user.database_id),
-                VerifiedGithubUsername(data.user.login),
-                tuple(repository_node_ids),
+                data.user.database_id, data.user.login, tuple(repository_node_ids)
             )
         if next_cursor in seen_cursors:
             raise GithubRequestError("GitHub repeated a repository pagination cursor")
@@ -457,12 +455,12 @@ async def _scan_repositories(
 
 class _Account(BaseModel):
     id: int
-    login: str = Field(pattern=GITHUB_LOGIN_PATTERN)
+    login: VerifiedGithubUsername = Field(pattern=GITHUB_LOGIN_PATTERN)
     type: Literal["User", "Organization"]
 
 
 class _Installation(BaseModel):
-    id: int
+    id: InstallationId
     account: _Account
     suspended_at: str | None
 
@@ -476,7 +474,7 @@ class _Owner(BaseModel):
 
 
 class _InstallationRepository(BaseModel):
-    id: int = Field(gt=0)
+    id: RepositoryId = Field(gt=0)
     node_id: _RepositoryNodeId
     private: bool
     fork: bool
@@ -582,8 +580,7 @@ async def fetch_personal_installation(
                 "settings."
             )
         return PersonalInstallation(
-            GithubUserId(installation.account.id),
-            VerifiedGithubUsername(installation.account.login),
+            GithubUserId(installation.account.id), installation.account.login
         )
     raise InstallationNotFoundError(f"the GitHub App has no installation {installation_id}")
 
@@ -597,8 +594,8 @@ class _BadVerificationCode(BaseModel):
 
 
 class _AuthenticatedUser(BaseModel):
-    id: int
-    login: str = Field(pattern=GITHUB_LOGIN_PATTERN)
+    id: GithubUserId
+    login: VerifiedGithubUsername = Field(pattern=GITHUB_LOGIN_PATTERN)
 
 
 _ACCESS_TOKEN_ANSWER = TypeAdapter(_UserAccessToken | _BadVerificationCode)
@@ -651,7 +648,7 @@ async def fetch_authorizing_user(
         user = await _request_rest(github_client, user_request, _AUTHENTICATED_USER)
     finally:
         await _revoke_user_token(github_client, github_app, access_token)
-    return GithubUser(GithubUserId(user.id), VerifiedGithubUsername(user.login))
+    return GithubUser(user.id, user.login)
 
 
 async def _revoke_installation_token(
@@ -733,7 +730,7 @@ async def _fetch_private_commits(
                 and _is_pushed_since_commits_start(repository.pushed_at)
             ]
             private_commits = _PrivateCommits(
-                tuple(RepositoryId(repository.id) for repository in repositories),
+                tuple(repository.id for repository in repositories),
                 await _scan_repositories(
                     github_client,
                     tuple(repository.node_id for repository in repositories),
@@ -881,7 +878,7 @@ class _InstallationEvent(BaseModel):
 
 
 class _RepositoryReference(BaseModel):
-    id: int = Field(gt=0)
+    id: RepositoryId = Field(gt=0)
 
 
 class _RepositoriesRemovedEvent(BaseModel):
@@ -904,14 +901,11 @@ def _parse_signed_webhook(event_name: str, payload: bytes) -> ConsentWithdrawal 
                     _RepositoriesRemovedEvent.model_validate_json(payload).repositories_removed
                 )
                 return RepositoriesRevoked(
-                    (
-                        RepositoryId(first_repository.id),
-                        *(RepositoryId(repository.id) for repository in other_repositories),
-                    )
+                    (first_repository.id, *(repository.id for repository in other_repositories))
                 )
             case "repository", "publicized" | "deleted" | "transferred":
                 repository = _RepositoryEvent.model_validate_json(payload).repository
-                return RepositoriesRevoked((RepositoryId(repository.id),))
+                return RepositoriesRevoked((repository.id,))
     return None
 
 

@@ -2,7 +2,7 @@ from collections.abc import Mapping
 from datetime import date, datetime, timedelta
 from itertools import batched
 from types import MappingProxyType
-from typing import NewType
+from typing import Annotated, NewType
 
 import httpx
 from pydantic import (
@@ -108,11 +108,11 @@ def _activity_rows(activity_by_day: Mapping[date, DayActivity]) -> list[dict[str
 
 
 class _User(BaseModel):
-    github_id: int
-    login: str = Field(pattern=GITHUB_LOGIN_PATTERN)
+    github_id: GithubUserId
+    login: VerifiedGithubUsername = Field(pattern=GITHUB_LOGIN_PATTERN)
     agents: list[_UserAgent]
     activity: list[_DayActivity]
-    granted_repository_ids: list[PositiveInt]
+    granted_repository_ids: tuple[Annotated[RepositoryId, Field(gt=0)], ...]
 
 
 _USER_ROWS = TypeAdapter(list[_User])
@@ -120,11 +120,11 @@ _USER_ROWS = TypeAdapter(list[_User])
 
 def _profile_from_user(user: _User) -> GithubProfile:
     return GithubProfile(
-        GithubUserId(user.github_id),
-        VerifiedGithubUsername(user.login),
+        user.github_id,
+        user.login,
         _lines_added_by_agent(user.agents),
         _activity_by_day(user.activity),
-        tuple(RepositoryId(repository_id) for repository_id in user.granted_repository_ids),
+        user.granted_repository_ids,
     )
 
 
@@ -224,7 +224,7 @@ async def delete_profiles_granting(
 
 
 class _LeaderboardRow(BaseModel):
-    login: str = Field(pattern=GITHUB_LOGIN_PATTERN)
+    login: VerifiedGithubUsername = Field(pattern=GITHUB_LOGIN_PATTERN)
     total_tokens: NonNegativeInt
 
 
@@ -246,6 +246,4 @@ async def fetch_leaderboard(
         },
     )
     rows = _parse_rows(await _send(supabase_client, request), _LEADERBOARD_ROWS)
-    return tuple(
-        LeaderboardEntry(VerifiedGithubUsername(row.login), row.total_tokens) for row in rows
-    )
+    return tuple(LeaderboardEntry(row.login, row.total_tokens) for row in rows)
