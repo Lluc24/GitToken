@@ -5,6 +5,7 @@ import sys
 from collections.abc import AsyncIterator, Awaitable, Callable, Coroutine
 from contextlib import asynccontextmanager, suppress
 from functools import partial
+from http import HTTPStatus
 from types import MappingProxyType
 from typing import Annotated
 from uuid import uuid4
@@ -22,7 +23,7 @@ from fastapi import (
     Response,
     status,
 )
-from fastapi.responses import RedirectResponse
+from fastapi.responses import JSONResponse, RedirectResponse
 from loguru import logger
 from pydantic import (
     BaseModel,
@@ -190,19 +191,25 @@ class RarityResponse(BaseModel):
     min_tokens: int
 
 
-async def _lookup_or_http_error[Result](lookup: Awaitable[Result]) -> Result:
-    try:
-        return await lookup
-    except ProfileNotFoundError as error:
-        raise HTTPException(
-            status.HTTP_404_NOT_FOUND, str(error), headers=_NO_STORE_HEADERS
-        ) from error
-    except (GithubRequestError, ProfileStoreError) as error:
-        raise HTTPException(
-            status.HTTP_502_BAD_GATEWAY,
-            "Profile lookup unavailable",
-            headers=_NO_STORE_HEADERS,
-        ) from error
+_STATUS_BY_ERROR = MappingProxyType(
+    {
+        InvalidAuthorizationCodeError: HTTPStatus.BAD_REQUEST,
+        InvalidWebhookError: HTTPStatus.BAD_REQUEST,
+        ProfileNotFoundError: HTTPStatus.NOT_FOUND,
+        InstallationNotFoundError: HTTPStatus.NOT_FOUND,
+        OrganizationInstallationError: HTTPStatus.UNPROCESSABLE_CONTENT,
+        GithubRequestError: HTTPStatus.BAD_GATEWAY,
+        ProfileStoreError: HTTPStatus.BAD_GATEWAY,
+    }
+)
+
+
+async def _domain_error_response(
+    status_code: HTTPStatus, _: Request, error: Exception
+) -> JSONResponse:
+    """Post: server errors hide their message, which can name upstream URLs."""
+    detail = status_code.phrase if status_code >= HTTPStatus.INTERNAL_SERVER_ERROR else str(error)
+    return JSONResponse({"detail": detail}, status_code, headers=_NO_STORE_HEADERS)
 
 
 def _svg_response(svg: str, cache_control: str) -> Response:
@@ -275,16 +282,7 @@ async def _finish_sign_in(
 ) -> RedirectResponse:
     """Post: session cookie set; redirects to the profile, or to the install page when the app is
     not installed."""
-    try:
-        signed_in = await sign_in(oauth_client, github_client, github_app, session_secret, code)
-    except InvalidAuthorizationCodeError as error:
-        raise HTTPException(
-            status.HTTP_400_BAD_REQUEST, str(error), headers=_NO_STORE_HEADERS
-        ) from error
-    except GithubRequestError as error:
-        raise HTTPException(
-            status.HTTP_502_BAD_GATEWAY, "GitHub sign-in unavailable", headers=_NO_STORE_HEADERS
-        ) from error
+    signed_in = await sign_in(oauth_client, github_client, github_app, session_secret, code)
     user = signed_in.session.user
     response = RedirectResponse(
         f"/{user.login}"
@@ -314,32 +312,13 @@ async def _finish_installation(
 ) -> RedirectResponse:
     """Post: the browser heads to the installation's profile. An InstallationAuthorization, which
     carries the code of a user who authorized the app, also has the profile rescanned."""
-    try:
-        match installation:
-            case InstallationAuthorization():
-                login = await finish_authorized_installation(
-                    github_client, oauth_client, supabase_client, github_app, installation
-                )
-            case _:
-                login = await find_installation_login(github_client, github_app, installation)
-    except InvalidAuthorizationCodeError as error:
-        raise HTTPException(
-            status.HTTP_400_BAD_REQUEST, str(error), headers=_NO_STORE_HEADERS
-        ) from error
-    except OrganizationInstallationError as error:
-        raise HTTPException(
-            status.HTTP_422_UNPROCESSABLE_CONTENT, str(error), headers=_NO_STORE_HEADERS
-        ) from error
-    except InstallationNotFoundError as error:
-        raise HTTPException(
-            status.HTTP_404_NOT_FOUND, str(error), headers=_NO_STORE_HEADERS
-        ) from error
-    except (GithubRequestError, ProfileStoreError) as error:
-        raise HTTPException(
-            status.HTTP_502_BAD_GATEWAY,
-            "GitHub App setup unavailable",
-            headers=_NO_STORE_HEADERS,
-        ) from error
+    match installation:
+        case InstallationAuthorization():
+            login = await finish_authorized_installation(
+                github_client, oauth_client, supabase_client, github_app, installation
+            )
+        case _:
+            login = await find_installation_login(github_client, github_app, installation)
     # A fresh key for the profile page to pass on to its API requests, past the CDN's
     # copies from before the install.
     return RedirectResponse(
@@ -383,10 +362,6 @@ def _add_session_routes(
             session = await find_session(github_client, github_app, session_secret, session_token)
         except InvalidSessionError:
             return None
-        except GithubRequestError as error:
-            raise HTTPException(
-                status.HTTP_502_BAD_GATEWAY, "Session unavailable", headers=_NO_STORE_HEADERS
-            ) from error
         return SessionResponse(
             login=session.user.login,
             is_app_installed=session.is_app_installed,
@@ -447,23 +422,14 @@ def _add_github_app_routes(
         x_github_event: Annotated[str, Header()],
         x_hub_signature_256: Annotated[str, Header()],
     ) -> None:
-        try:
-            withdrawal = parse_webhook(
-                github_app.webhook_secret,
-                x_github_event,
-                x_hub_signature_256,
-                await request.body(),
-            )
-        except InvalidWebhookError as error:
-            raise HTTPException(status.HTTP_400_BAD_REQUEST, str(error)) from error
+        withdrawal = parse_webhook(
+            github_app.webhook_secret,
+            x_github_event,
+            x_hub_signature_256,
+            await request.body(),
+        )
         if withdrawal is not None:
-            try:
-                await withdraw_consent(supabase_client, withdrawal)
-            except ProfileStoreError as error:
-                raise HTTPException(
-                    status.HTTP_502_BAD_GATEWAY,
-                    "Profiles covering withdrawn repositories could not be deleted",
-                ) from error
+            await withdraw_consent(supabase_client, withdrawal)
 
 
 def _add_commits_route(app: FastAPI, commit_lookups: _RunningLookups[tuple[int, ...]]) -> None:
@@ -472,7 +438,7 @@ def _add_commits_route(app: FastAPI, commit_lookups: _RunningLookups[tuple[int, 
         login: Annotated[VerifiedGithubUsername, Path(pattern=GITHUB_LOGIN_PATTERN)],
         response: Response,
     ) -> DayLevelsResponse:
-        levels = await _lookup_or_http_error(asyncio.shield(commit_lookups.start_or_join(login)))
+        levels = await asyncio.shield(commit_lookups.start_or_join(login))
         response.headers["Cache-Control"] = _DAILY_CACHE_CONTROL
         return DayLevelsResponse(levels=list(levels))
 
@@ -554,6 +520,8 @@ def create_app() -> FastAPI:
         await slack_client.aclose()
 
     app = FastAPI(title="GitToken", lifespan=close_clients_on_shutdown)
+    for error_class, status_code in _STATUS_BY_ERROR.items():
+        app.add_exception_handler(error_class, partial(_domain_error_response, status_code))
     profile_lookups = _RunningLookups(
         partial(lookup_profile, github_client, supabase_client, github_app)
     )
@@ -563,7 +531,7 @@ def create_app() -> FastAPI:
         login: Annotated[VerifiedGithubUsername, Path(pattern=GITHUB_LOGIN_PATTERN)],
         response: Response,
     ) -> ProfileTokensResponse:
-        profile = await _lookup_or_http_error(asyncio.shield(profile_lookups.start_or_join(login)))
+        profile = await asyncio.shield(profile_lookups.start_or_join(login))
         response.headers["Cache-Control"] = _DAILY_CACHE_CONTROL
         return ProfileTokensResponse(
             login=profile.login,
@@ -577,7 +545,7 @@ def create_app() -> FastAPI:
         login: Annotated[VerifiedGithubUsername, Path(pattern=GITHUB_LOGIN_PATTERN)],
         response: Response,
     ) -> DayLevelsResponse:
-        profile = await _lookup_or_http_error(asyncio.shield(profile_lookups.start_or_join(login)))
+        profile = await asyncio.shield(profile_lookups.start_or_join(login))
         response.headers["Cache-Control"] = _DAILY_CACHE_CONTROL
         return DayLevelsResponse(levels=list(activity_levels(profile, today_utc())))
 
@@ -660,15 +628,7 @@ def create_app() -> FastAPI:
 
     @app.get("/v1/leaderboard")
     async def get_leaderboard(response: Response) -> list[LeaderboardEntryResponse]:
-        try:
-            entries = await fetch_fresh_leaderboard(supabase_client)
-        except ProfileStoreError as error:
-            raise HTTPException(
-                status.HTTP_502_BAD_GATEWAY,
-                "Leaderboard unavailable",
-                headers=_NO_STORE_HEADERS,
-            ) from error
-
+        entries = await fetch_fresh_leaderboard(supabase_client)
         response.headers["Cache-Control"] = (
             "public, max-age=0, s-maxage=60, stale-while-revalidate=300"
         )
