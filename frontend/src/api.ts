@@ -34,22 +34,20 @@ async function parseBody<T>(
   return parsed.data;
 }
 
-const profileTokensResponse = z.object({
-  login: githubLogin,
-  total_tokens: z.number(),
-  rarity,
-});
+const rankedProfile = z
+  .object({ login: githubLogin, total_tokens: z.number(), rarity })
+  .transform((body) => ({
+    login: body.login,
+    totalTokens: body.total_tokens,
+    rarity: body.rarity,
+  }));
 
-export type ProfileTokens = {
-  login: GithubLogin;
-  totalTokens: number;
-  rarity: Rarity;
-};
+type RankedProfile = z.output<typeof rankedProfile>;
 
 async function fetchProfileTokens(
   login: GithubLogin,
   connectedKey: ConnectedKey | null,
-): Promise<ProfileTokens> {
+): Promise<RankedProfile> {
   const response = await fetch(withConnectedKey(userPath(login), connectedKey));
   if (response.status === 404) {
     throw new Error(`No GitHub user named ${login}`);
@@ -57,16 +55,7 @@ async function fetchProfileTokens(
   if (!response.ok) {
     throw new Error(`The GitToken API answered ${response.status}`);
   }
-  const body = await parseBody(
-    response,
-    profileTokensResponse,
-    "The GitToken API",
-  );
-  return {
-    login: body.login,
-    totalTokens: body.total_tokens,
-    rarity: body.rarity,
-  };
+  return parseBody(response, rankedProfile, "The GitToken API");
 }
 
 export function useProfileTokens(
@@ -80,33 +69,26 @@ export function useProfileTokens(
   });
 }
 
-const sessionResponse = z
+const session = z
   .object({
     login: githubLogin,
     is_app_installed: z.boolean(),
     install_url: z.url({ protocol: /^https$/, hostname: /^github\.com$/ }),
   })
-  .nullable();
+  .transform((body) => ({
+    login: body.login,
+    isAppInstalled: body.is_app_installed,
+    installUrl: body.install_url,
+  }));
 
-export type Session = {
-  login: GithubLogin;
-  isAppInstalled: boolean;
-  installUrl: string;
-};
+export type Session = z.output<typeof session>;
 
 async function fetchSession(): Promise<Session | null> {
   const response = await fetch(sessionPath);
   if (!response.ok) {
     throw new Error(`The GitToken API answered ${response.status}`);
   }
-  const body = await parseBody(response, sessionResponse, "The GitToken API");
-  return body === null
-    ? null
-    : {
-        login: body.login,
-        isAppInstalled: body.is_app_installed,
-        installUrl: body.install_url,
-      };
+  return parseBody(response, session.nullable(), "The GitToken API");
 }
 
 const sessionQueryKey = ["session"] as const;
@@ -138,35 +120,12 @@ export function useSignOut() {
   });
 }
 
-const leaderboardResponse = z.array(
-  z.object({
-    login: githubLogin,
-    total_tokens: z.number(),
-    rarity,
-  }),
-);
-
-export type LeaderboardEntry = {
-  login: GithubLogin;
-  totalTokens: number;
-  rarity: Rarity;
-};
-
-async function fetchLeaderboard(): Promise<LeaderboardEntry[]> {
+async function fetchLeaderboard(): Promise<RankedProfile[]> {
   const response = await fetch(leaderboardApiPath);
   if (!response.ok) {
     throw new Error("The leaderboard is unavailable right now.");
   }
-  const body = await parseBody(
-    response,
-    leaderboardResponse,
-    "The leaderboard",
-  );
-  return body.map((entry) => ({
-    login: entry.login,
-    totalTokens: entry.total_tokens,
-    rarity: entry.rarity,
-  }));
+  return parseBody(response, z.array(rankedProfile), "The leaderboard");
 }
 
 export function useLeaderboard() {
