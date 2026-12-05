@@ -139,9 +139,15 @@ async def lookup_commit_levels(
         ) as elapsed_seconds,
         sentry_sdk.start_span(name="github.contributions"),
     ):
-        commits_by_day = await fetch_commits_by_day(
-            github_client, login, datetime.combine(first_day, time(), UTC), now
-        )
+        try:
+            commits_by_day = await fetch_commits_by_day(
+                github_client, login, datetime.combine(first_day, time(), UTC), now
+            )
+        except ProfileNotFoundError:
+            logger.bind(event="commits_not_found", duration_seconds=elapsed_seconds()).info(
+                "Commit lookup returned no user"
+            )
+            raise
     logger.bind(event="commits_lookup", duration_seconds=elapsed_seconds()).info(
         "Commit lookup completed"
     )
