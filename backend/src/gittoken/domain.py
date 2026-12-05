@@ -17,31 +17,35 @@ class Agent(StrEnum):
     AIDER = "aider"
 
 
-NAME_BY_AGENT = {
-    Agent.CLAUDE_CODE: "Claude Code",
-    Agent.CODEX: "Codex",
-    Agent.COPILOT: "Copilot",
-    Agent.CURSOR: "Cursor",
-    Agent.DEVIN: "Devin",
-    Agent.JULES: "Jules",
-    Agent.AIDER: "Aider",
-}
+NAME_BY_AGENT = MappingProxyType(
+    {
+        Agent.CLAUDE_CODE: "Claude Code",
+        Agent.CODEX: "Codex",
+        Agent.COPILOT: "Copilot",
+        Agent.CURSOR: "Cursor",
+        Agent.DEVIN: "Devin",
+        Agent.JULES: "Jules",
+        Agent.AIDER: "Aider",
+    }
+)
 
 
 # Lowercase emails each agent leaves as a commit author or co-author.
-AGENT_BY_EMAIL = {
-    "noreply@anthropic.com": Agent.CLAUDE_CODE,
-    "noreply@openai.com": Agent.CODEX,
-    "199175422+chatgpt-codex-connector[bot]@users.noreply.github.com": Agent.CODEX,
-    "cursoragent@cursor.com": Agent.CURSOR,
-    "agent@cursor.com": Agent.CURSOR,
-    "198982749+copilot@users.noreply.github.com": Agent.COPILOT,
-    "223556219+copilot@users.noreply.github.com": Agent.COPILOT,
-    "158243242+devin-ai-integration[bot]@users.noreply.github.com": Agent.DEVIN,
-    "161369871+google-labs-jules[bot]@users.noreply.github.com": Agent.JULES,
-    "aider@aider.chat": Agent.AIDER,
-    "noreply@aider.chat": Agent.AIDER,
-}
+AGENT_BY_EMAIL = MappingProxyType(
+    {
+        "noreply@anthropic.com": Agent.CLAUDE_CODE,
+        "noreply@openai.com": Agent.CODEX,
+        "199175422+chatgpt-codex-connector[bot]@users.noreply.github.com": Agent.CODEX,
+        "cursoragent@cursor.com": Agent.CURSOR,
+        "agent@cursor.com": Agent.CURSOR,
+        "198982749+copilot@users.noreply.github.com": Agent.COPILOT,
+        "223556219+copilot@users.noreply.github.com": Agent.COPILOT,
+        "158243242+devin-ai-integration[bot]@users.noreply.github.com": Agent.DEVIN,
+        "161369871+google-labs-jules[bot]@users.noreply.github.com": Agent.JULES,
+        "aider@aider.chat": Agent.AIDER,
+        "noreply@aider.chat": Agent.AIDER,
+    }
+)
 
 
 def find_agent(author_emails: Iterable[str]) -> Agent | None:
@@ -87,13 +91,15 @@ class Rarity(StrEnum):
 
 
 # v0 guess, lowest first: each tier is ten times the previous one (~3.3k added lines for rare).
-MIN_TOKENS_BY_RARITY = {
-    Rarity.COMMON: 0,
-    Rarity.RARE: 10_000_000,
-    Rarity.EPIC: 100_000_000,
-    Rarity.LEGENDARY: 1_000_000_000,
-    Rarity.CHAMPION: 10_000_000_000,
-}
+MIN_TOKENS_BY_RARITY = MappingProxyType(
+    {
+        Rarity.COMMON: 0,
+        Rarity.RARE: 10_000_000,
+        Rarity.EPIC: 100_000_000,
+        Rarity.LEGENDARY: 1_000_000_000,
+        Rarity.CHAMPION: 10_000_000_000,
+    }
+)
 
 
 def rarity_for(total_tokens: int) -> Rarity:
