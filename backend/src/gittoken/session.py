@@ -16,8 +16,8 @@ _ALGORITHM = "HS256"
 
 
 class _SessionClaims(BaseModel):
-    github_id: int = Field(gt=0)
-    login: str = Field(pattern=GITHUB_LOGIN_PATTERN)
+    github_id: GithubUserId = Field(gt=0)
+    login: VerifiedGithubUsername = Field(pattern=GITHUB_LOGIN_PATTERN)
     expires_at_seconds: float
 
 
@@ -42,4 +42,4 @@ def decode_session(secret: SecretStr, token: str, now: datetime) -> GithubUser:
         raise InvalidSessionError("the session token is forged or malformed") from error
     if now.timestamp() >= claims.expires_at_seconds:
         raise InvalidSessionError("the session token has expired")
-    return GithubUser(GithubUserId(claims.github_id), VerifiedGithubUsername(claims.login))
+    return GithubUser(claims.github_id, claims.login)
