@@ -13,7 +13,7 @@ check-no-tests:
 	! git grep -lE '"(pytest|hypothesis|unittest2)' -- '*pyproject.toml'
 
 check-agent-files:
-	git ls-files -z '*AGENTS.md' '*CLAUDE.md' | xargs -0 awk 'FNR == 11 { print FILENAME " has more than 10 lines"; failed = 1 } END { exit failed }'
+	git ls-files -z '*AGENTS.md' '*CLAUDE.md' | LC_ALL=C xargs -0 awk -f .github/agent-files.awk
 
 check-workflows:
 	uv run actionlint
