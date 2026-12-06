@@ -83,7 +83,7 @@ Deployed on Vercel as one project: the FastAPI app also serves the built page. E
 
 ## Rules
 
-We start in the simplest shape that works and add structure when concrete code needs it. `AGENTS.md` (≤ 10 lines per directory) holds the rules humans and coding agents follow; `CLAUDE.md` imports it. [CONTRIBUTING.md](CONTRIBUTING.md) holds the PR workflow; [docs/CODING_RULES.md](docs/CODING_RULES.md) explains the coding rules in full.
+We start in the simplest shape that works and add structure when concrete code needs it. `AGENTS.md` (at most 30 lines of 100 bytes per directory) holds the rules humans and coding agents follow; `CLAUDE.md` imports it. [CONTRIBUTING.md](CONTRIBUTING.md) holds the PR workflow; [docs/CODING_RULES.md](docs/CODING_RULES.md) explains the coding rules in full.
 
 ## Next, each when it is needed
 
