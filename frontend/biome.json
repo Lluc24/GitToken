@@ -35,6 +35,11 @@
       "suspicious": {
         "noConsole": "error",
         "noExplicitAny": "error"
+      },
+      "nursery": {
+        "noFloatingPromises": "error",
+        "noMisusedPromises": "error",
+        "useExhaustiveSwitchCases": "error"
       }
     }
   },
