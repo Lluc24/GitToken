@@ -26,5 +26,5 @@
 
 ## Workflow
 - Before committing: `make check` passes. Never push to main: branch and PR per CONTRIBUTING.md.
-  Never commit secrets. PRs: plain English, ≤ 15 lines: a one-line summary, a What section, a Why
-  section, nothing else.
+  Never commit secrets. PR body: a one-line summary, What, Why; plain English, ≤ 15 lines. UI
+  changes add before/after screenshots at xs, sm, md, lg and xl widths, outside the 15 lines.
