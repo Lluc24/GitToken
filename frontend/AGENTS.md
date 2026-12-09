@@ -10,8 +10,7 @@
 - Root AGENTS.md rules apply to TypeScript too.
 - Components have typed props. Accessible markup. No `any`, no non-null `!`, no `as` casts except
   `as const`: biome rejects them.
-- Minimal UI: icons and one-word labels over sentences. No explanatory copy, helper text or
-  captions; if the UI needs explaining, redesign it.
+- Don't add UI elements or text unless asked; icons over words, usability first.
 
 ## Workflow
 - Biome owns lint and format; `make check` (biome ci, tsc) passes before commit.
