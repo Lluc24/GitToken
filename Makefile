@@ -1,11 +1,11 @@
-.PHONY: setup check check-no-tests check-agent-files check-workflows check-backend check-frontend fix dev-web repo-bootstrap
+.PHONY: setup check check-no-tests check-agent-files check-workflows check-no-escape-hatches check-backend check-frontend fix dev-web repo-bootstrap
 
 setup:
 	uv sync --all-packages
 	cd frontend && pnpm install
 	git config core.hooksPath .githooks
 
-check: check-no-tests check-agent-files check-workflows check-backend check-frontend
+check: check-no-tests check-agent-files check-workflows check-no-escape-hatches check-backend check-frontend
 
 check-no-tests:
 	! git ls-files | grep -E '(\.(test|spec)\.[cm]?[jt]sx?$$|(^|/)(__tests__|tests?|e2e)/|(^|/)(test_[^/]*|[^/]*_test|conftest)\.py$$)'
@@ -17,6 +17,9 @@ check-agent-files:
 
 check-workflows:
 	uv run actionlint
+
+check-no-escape-hatches:
+	! git grep -nE '@ts-(expect-error|nocheck)|biome-ignore' -- '*.ts' '*.tsx'
 
 check-backend:
 	uv run ruff format --check
