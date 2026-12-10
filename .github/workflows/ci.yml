@@ -51,4 +51,4 @@ jobs:
           cache-dependency-path: frontend/pnpm-lock.yaml
       - run: pnpm install --frozen-lockfile
         working-directory: frontend
-      - run: make check-frontend
+      - run: make check-no-escape-hatches check-frontend
