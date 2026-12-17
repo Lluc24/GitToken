@@ -3,7 +3,7 @@ import { z } from "zod";
 // The same rule as GITHUB_LOGIN_PATTERN in backend/src/gittoken/domain.py.
 export const githubLogin = z
   .string()
-  .regex(/^[A-Za-z0-9][A-Za-z0-9-]{0,38}$/)
+  .regex(/^[A-Za-z0-9](?:[A-Za-z0-9]|-(?=[A-Za-z0-9])){0,38}$/)
   .brand<"GithubLogin">();
 
 export type GithubLogin = z.infer<typeof githubLogin>;
