@@ -34,9 +34,19 @@
     />
     <meta name="twitter:card" content="summary_large_image" />
     <script>
+      let storedTheme = null;
+      try {
+        storedTheme = localStorage.getItem("theme");
+      } catch {
+        storedTheme = null;
+      }
+      const systemTheme = matchMedia("(prefers-color-scheme: light)").matches
+        ? "light"
+        : "dark";
       document.documentElement.dataset.theme =
-        localStorage.getItem("theme") ??
-        (matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark");
+        storedTheme === "light" || storedTheme === "dark"
+          ? storedTheme
+          : systemTheme;
     </script>
   </head>
   <body class="min-h-screen bg-slate-100 dark:bg-night font-sans text-night dark:text-white antialiased">
