@@ -20,7 +20,11 @@ function subscribe(listener: () => void): () => void {
 
 export function setTheme(theme: Theme) {
   document.documentElement.setAttribute("data-theme", theme);
-  localStorage.setItem("theme", theme);
+  try {
+    localStorage.setItem("theme", theme);
+  } catch {
+    // Storage can be unavailable; the theme still applies for this session.
+  }
   for (const listener of listeners) {
     listener();
   }
