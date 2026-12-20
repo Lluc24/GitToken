@@ -372,12 +372,23 @@ function roundHalfEven(value) {
 
 /* Matches _format_tokens in backend/src/gittoken/badge.py. */
 function formatTokens(tokens) {
-  for (const [threshold, suffix] of [[1e9, "B"], [1e6, "M"], [1e3, "K"]]) {
+  const units = [[1e3, "K"], [1e6, "M"], [1e9, "B"], [1e12, "T"]];
+  for (let index = units.length - 1; index >= 0; index--) {
+    let [threshold, suffix] = units[index];
     if (tokens >= threshold) {
-      const quotient = tokens / threshold;
-      const isTie = Number.isInteger(quotient * 4) && !Number.isInteger(quotient * 2);
-      const text = isTie ? (roundHalfEven(quotient * 10) / 10).toFixed(1) : quotient.toFixed(1);
-      return text.replace(/\\.0$/, "") + suffix;
+      const scaledText = (divisor) => {
+        const quotient = tokens / divisor;
+        const isTie = Number.isInteger(quotient * 4) && !Number.isInteger(quotient * 2);
+        const text = isTie ? (roundHalfEven(quotient * 10) / 10).toFixed(1) : quotient.toFixed(1);
+        return text.replace(/\\.0$/, "");
+      };
+      let text = scaledText(threshold);
+      /* A value that rounds up to 1000 of one suffix belongs to the next, as 1B not 1000M. */
+      if (text === "1000" && index + 1 < units.length) {
+        [threshold, suffix] = units[index + 1];
+        text = scaledText(threshold);
+      }
+      return text + suffix;
     }
   }
   return String(tokens);

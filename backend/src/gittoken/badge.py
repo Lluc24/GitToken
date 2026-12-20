@@ -37,9 +37,15 @@ class _Row:
 
 
 def _format_tokens(tokens: int) -> str:
-    for threshold, suffix in ((1_000_000_000, "B"), (1_000_000, "M"), (1_000, "K")):
+    units = ((1_000, "K"), (1_000_000, "M"), (1_000_000_000, "B"), (1_000_000_000_000, "T"))
+    for index in range(len(units) - 1, -1, -1):
+        threshold, suffix = units[index]
         if tokens >= threshold:
             text = f"{tokens / threshold:.1f}".rstrip("0").rstrip(".")
+            # A value that rounds up to 1000 of one suffix belongs to the next, as 1B not 1000M.
+            if text == "1000" and index + 1 < len(units):
+                threshold, suffix = units[index + 1]
+                text = f"{tokens / threshold:.1f}".rstrip("0").rstrip(".")
             return f"{text}{suffix}"
     return str(tokens)
 
