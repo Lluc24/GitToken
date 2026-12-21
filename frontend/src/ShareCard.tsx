@@ -57,6 +57,7 @@ export function ShareCard({
   // Safari only opens the share sheet right after a click, so the image is ready before it.
   useEffect(() => {
     let isCurrent = true;
+    setCardFile(null);
     renderCardPng(login, theme, connectedKey)
       .then((file) => {
         if (isCurrent) {
