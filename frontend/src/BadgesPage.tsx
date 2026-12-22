@@ -147,6 +147,7 @@ function ScriptableLink() {
 function BadgeSection({ login, badge }: { login: GithubLogin; badge: Badge }) {
   const theme = useTheme();
   const [format, setFormat] = useState<SnippetFormat>("README");
+  const snippetText = snippet(format, login, badge, theme);
 
   return (
     <section
@@ -177,9 +178,9 @@ function BadgeSection({ login, badge }: { login: GithubLogin; badge: Badge }) {
         {format === "Widget" && <ScriptableLink />}
       </div>
       <SnippetBox
-        key={format}
+        key={`${format}\n${snippetText}`}
         label={`${format} snippet`}
-        text={snippet(format, login, badge, theme)}
+        text={snippetText}
       />
     </section>
   );
